@@ -233,6 +233,9 @@
         <div class="result-container result-success">
             <h3><i class="fas fa-check-circle"></i> Reconhecimento concluído!</h3>
             
+            {% if image_url %}
+            <img src="{{ image_url }}" alt="Imagem do usuário reconhecido" class="user-image">
+            {% endif %}
             
             <div class="user-info">
                 <div class="user-name">{{ user_name }}</div>

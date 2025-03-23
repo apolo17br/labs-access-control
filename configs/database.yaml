@@ -1,0 +1,6 @@
+teacher:
+  password_hash: pbkdf2:sha256:150000$ba59oO4I$890278403a4a6b9c46075571a36ed201c56cc9bf094718e2d26a2292c2305fee
+firebase:
+  databaseURL: https://lia-attendance-system-default-rtdb.firebaseio.com/
+  storageBucket: lia-attendance-system
+  pathToServiceAccount: lia-attendance-system-firebase-adminsdk-fbsvc-4262241466.json
