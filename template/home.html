@@ -1,0 +1,565 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Controle de Acesso</title>
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
+    <style>
+        :root {
+            --color-primary: #3498db;
+            --color-primary-dark: #2980b9;
+            --color-primary-light: #e8f4fc;
+            --color-secondary: #95a5a6;
+            --color-secondary-dark: #7f8c8d;
+            --color-success: #2ecc71;
+            --color-success-dark: #27ae60;
+            --color-warning: #f39c12;
+            --color-danger: #e74c3c;
+            --color-light: #f5f7fa;
+            --color-dark: #2c3e50;
+            --color-text: #333333;
+            --color-text-light: #666666;
+            --shadow: 0 4px 6px rgba(0,0,0,0.1);
+            --transition: all 0.3s ease;
+        }
+
+        * {
+            margin: 0;
+            padding: 0;
+            box-sizing: border-box;
+            font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+        }
+
+        body {
+            background: linear-gradient(135deg, #f5f7fa 0%, #e0e6ed 100%);
+            min-height: 100vh;
+            color: var(--color-text);
+            line-height: 1.6;
+        }
+
+        .wrapper {
+            max-width: 1400px;
+            margin: 0 auto;
+            padding: 2rem;
+        }
+
+        header {
+            background-color: white;
+            box-shadow: var(--shadow);
+            padding: 1.5rem 0;
+            margin-bottom: 2rem;
+            border-radius: 10px;
+        }
+
+        .header-content {
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            max-width: 1200px;
+            margin: 0 auto;
+            padding: 0 2rem;
+        }
+
+        .logo {
+            display: flex;
+            align-items: center;
+        }
+
+        .logo-icon {
+            font-size: 2rem;
+            color: var(--color-primary);
+            margin-right: 1rem;
+        }
+
+        .logo-text h1 {
+            font-size: 1.8rem;
+            color: var(--color-dark);
+            margin: 0;
+            line-height: 1.2;
+        }
+
+        .logo-text p {
+            font-size: 1rem;
+            color: var(--color-text-light);
+            margin: 0;
+        }
+
+        .main-nav {
+            display: flex;
+            gap: 1.5rem;
+        }
+
+        .nav-link {
+            text-decoration: none;
+            color: var(--color-text);
+            font-weight: 500;
+            padding: 0.5rem 1rem;
+            border-radius: 5px;
+            transition: var(--transition);
+        }
+
+        .nav-link:hover {
+            background-color: var(--color-primary-light);
+            color: var(--color-primary-dark);
+        }
+
+        .nav-link.active {
+            background-color: var(--color-primary);
+            color: white;
+        }
+
+        main {
+            display: grid;
+            grid-template-columns: 3fr 1fr;
+            gap: 2rem;
+        }
+
+        .main-content {
+            display: flex;
+            flex-direction: column;
+            gap: 2rem;
+        }
+
+        .sidebar {
+            display: flex;
+            flex-direction: column;
+            gap: 2rem;
+        }
+
+        .panel {
+            background: white;
+            border-radius: 10px;
+            box-shadow: var(--shadow);
+            padding: 2rem;
+            height: fit-content;
+        }
+
+        .panel-title {
+            font-size: 1.4rem;
+            color: var(--color-dark);
+            margin-bottom: 1.5rem;
+            display: flex;
+            align-items: center;
+            gap: 0.75rem;
+        }
+
+        .panel-title i {
+            color: var(--color-primary);
+        }
+
+        .hero {
+            background: linear-gradient(135deg, #2980b9 0%, #3498db 100%);
+            color: white;
+            padding: 3rem;
+            border-radius: 10px;
+            text-align: left;
+            position: relative;
+            overflow: hidden;
+            display: flex;
+            flex-direction: column;
+            align-items: flex-start;
+            justify-content: center;
+        }
+
+        .hero h2 {
+            font-size: 2.5rem;
+            margin-bottom: 1rem;
+            max-width: 70%;
+            position: relative;
+            z-index: 2;
+        }
+
+        .hero p {
+            max-width: 60%;
+            margin-bottom: 2rem;
+            font-size: 1.2rem;
+            opacity: 0.9;
+            position: relative;
+            z-index: 2;
+        }
+
+        .hero::after {
+            content: "";
+            position: absolute;
+            top: 0;
+            right: 0;
+            width: 50%;
+            height: 100%;
+            background: url("https://img.icons8.com/color/240/000000/facial-recognition-scan.png") no-repeat center center;
+            background-size: contain;
+            opacity: 0.2;
+            z-index: 1;
+        }
+
+        .feature-grid {
+            display: grid;
+            grid-template-columns: repeat(3, 1fr);
+            gap: 2rem;
+        }
+
+        .feature-card {
+            background: white;
+            border-radius: 10px;
+            padding: 2rem;
+            box-shadow: var(--shadow);
+            transition: var(--transition);
+            display: flex;
+            flex-direction: column;
+            align-items: flex-start;
+        }
+
+        .feature-card:hover {
+            transform: translateY(-5px);
+            box-shadow: 0 10px 20px rgba(0,0,0,0.1);
+        }
+
+        .feature-icon {
+            background-color: var(--color-primary-light);
+            color: var(--color-primary);
+            width: 60px;
+            height: 60px;
+            border-radius: 12px;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            font-size: 1.5rem;
+            margin-bottom: 1.5rem;
+        }
+
+        .feature-title {
+            font-size: 1.2rem;
+            margin-bottom: 1rem;
+            color: var(--color-dark);
+        }
+
+        .feature-desc {
+            color: var(--color-text-light);
+            font-size: 0.95rem;
+            line-height: 1.6;
+        }
+
+        .action-btn {
+            display: inline-flex;
+            align-items: center;
+            gap: 0.5rem;
+            padding: 0.8rem 1.5rem;
+            background-color: var(--color-primary);
+            color: white;
+            border: none;
+            border-radius: 5px;
+            font-size: 1rem;
+            font-weight: 500;
+            cursor: pointer;
+            text-decoration: none;
+            transition: var(--transition);
+        }
+
+        .action-btn:hover {
+            background-color: var(--color-primary-dark);
+            transform: translateY(-2px);
+            box-shadow: 0 4px 8px rgba(0,0,0,0.1);
+        }
+
+        .action-btn.success {
+            background-color: var(--color-success);
+        }
+
+        .action-btn.success:hover {
+            background-color: var(--color-success-dark);
+        }
+
+        .action-btn.large {
+            padding: 1rem 2rem;
+            font-size: 1.1rem;
+        }
+
+        .btn-register {
+            margin-top: 1rem;
+            align-self: center;
+            font-weight: 600;
+            padding: 1rem 2rem;
+        }
+
+        .quick-actions {
+            display: flex;
+            flex-direction: column;
+            gap: 1rem;
+        }
+
+        .help-box {
+            border-top: 1px solid #eee;
+            margin-top: 2rem;
+            padding-top: 1.5rem;
+        }
+
+        .help-box h3 {
+            font-size: 1.1rem;
+            margin-bottom: 1rem;
+            color: var(--color-primary);
+        }
+
+        .help-box p {
+            font-size: 0.9rem;
+            color: var(--color-text-light);
+            margin-bottom: 1rem;
+        }
+
+        footer {
+            text-align: center;
+            margin-top: 3rem;
+            padding: 2rem 0;
+            color: var(--color-text-light);
+            font-size: 0.9rem;
+            border-top: 1px solid #eee;
+        }
+
+        /* Responsive design */
+        @media (max-width: 1100px) {
+            main {
+                grid-template-columns: 1fr;
+            }
+            
+            .feature-grid {
+                grid-template-columns: repeat(2, 1fr);
+            }
+            
+            .header-content {
+                flex-direction: column;
+                gap: 1rem;
+                text-align: center;
+            }
+            
+            .main-nav {
+                flex-wrap: wrap;
+                justify-content: center;
+            }
+        }
+
+        @media (max-width: 768px) {
+            .feature-grid {
+                grid-template-columns: 1fr;
+            }
+
+            .hero h2 {
+                max-width: 100%;
+                font-size: 2rem;
+            }
+
+            .hero p {
+                max-width: 100%;
+            }
+
+            .hero::after {
+                display: none;
+            }
+            
+            .wrapper {
+                padding: 1rem;
+            }
+            
+            .panel {
+                padding: 1.5rem;
+            }
+        }
+
+        /* Estilo para as mensagens flash */
+        .flash-messages {
+            position: fixed;
+            top: 20px;
+            right: 20px;
+            z-index: 9999;
+            max-width: 400px;
+        }
+
+        .flash-message {
+            margin-bottom: 10px;
+            padding: 15px 20px;
+            border-radius: 5px;
+            box-shadow: 0 4px 8px rgba(0,0,0,0.1);
+            animation: slideIn 0.3s ease, fadeOut 0.5s ease 5s forwards;
+            position: relative;
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+        }
+
+        .flash-message.success {
+            background-color: #d4edda;
+            color: #155724;
+            border-left: 4px solid var(--color-success);
+        }
+
+        .flash-message.error {
+            background-color: #f8d7da;
+            color: #721c24;
+            border-left: 4px solid var(--color-danger);
+        }
+
+        .flash-message .close-btn {
+            background: none;
+            border: none;
+            color: inherit;
+            font-size: 1.2rem;
+            cursor: pointer;
+            margin-left: 10px;
+            opacity: 0.5;
+            transition: opacity 0.3s;
+        }
+
+        .flash-message .close-btn:hover {
+            opacity: 1;
+        }
+
+        @keyframes slideIn {
+            0% { transform: translateX(100%); opacity: 0; }
+            100% { transform: translateX(0); opacity: 1; }
+        }
+
+        @keyframes fadeOut {
+            0% { opacity: 1; }
+            100% { opacity: 0; visibility: hidden; }
+        }
+    </style>
+</head>
+<body>
+    <!-- Container para mensagens flash -->
+    <div class="flash-messages" id="flashMessages">
+        {% with messages = get_flashed_messages(with_categories=true) %}
+            {% if messages %}
+                {% for category, message in messages %}
+                    <div class="flash-message {{ category }}">
+                        {{ message }}
+                        <button class="close-btn" onclick="this.parentElement.remove();">&times;</button>
+                    </div>
+                {% endfor %}
+            {% endif %}
+        {% endwith %}
+    </div>
+
+    <div class="wrapper">
+        <header>
+            <div class="header-content">
+                <div class="logo">
+                    <div class="logo-icon">
+                        <i class="fas fa-user-check"></i>
+                    </div>
+                    <div class="logo-text">
+                        <h1>Sistema de Presença</h1>
+                        <p>Laboratório de Inteligência Aplicada</p>
+                    </div>
+                </div>
+                <nav class="main-nav">
+                    <a href="/" class="nav-link active">Início</a>
+                    <a href="/recognize" class="nav-link">Registrar Presença</a>
+                    <a href="/real_time" class="nav-link">Monitoramento</a>
+                    <a href="/teacher_login" class="nav-link">Login</a>
+                </nav>
+            </div>
+        </header>
+
+        <main>
+            <div class="main-content">
+                <section class="hero">
+                    <h2>Controle de Presença com Reconhecimento Facial</h2>
+                    <p>Sistema integrado para registro automatizado de presença através da identificação facial dos alunos cadastrados.</p>
+                    <a href="/recognize" class="action-btn large success">
+                        <i class="fas fa-camera"></i> Registrar Presença
+                    </a>
+                </section>
+
+                <section class="feature-grid">
+                    <div class="feature-card">
+                        <div class="feature-icon">
+                            <i class="fas fa-shield-alt"></i>
+                        </div>
+                        <h3 class="feature-title">Segurança</h3>
+                        <p class="feature-desc">Protocolo avançado de autenticação e verificação que garante a legitimidade do registro de presença.</p>
+                    </div>
+                    
+                    <div class="feature-card">
+                        <div class="feature-icon">
+                            <i class="fas fa-tachometer-alt"></i>
+                        </div>
+                        <h3 class="feature-title">Eficiência</h3>
+                        <p class="feature-desc">Sistema otimizado para reconhecimento rápido e preciso, reduzindo o tempo necessário para registro de presença.</p>
+                    </div>
+
+                    <div class="feature-card">
+                        <div class="feature-icon">
+                            <i class="fas fa-chart-bar"></i>
+                        </div>                
+                        <h3 class="feature-title">Análise de Dados</h3>
+                        <p class="feature-desc">Acompanhamento estatístico da frequência dos alunos com relatórios detalhados e análises de padrões de presença por disciplina.</p>
+                    </div>
+                </section>
+            </div>
+
+            <aside class="sidebar">
+                <div class="panel">
+                    <h3 class="panel-title">
+                        <i class="fas fa-bolt"></i> Acesso Rápido
+                    </h3>
+                    <div class="quick-actions">
+                        <a href="/recognize" class="action-btn success">
+                            <i class="fas fa-camera"></i> Registrar Presença
+                        </a>
+                        <a href="/add_info" class="action-btn">
+                            <i class="fas fa-user-plus"></i> Cadastrar Aluno
+                        </a>
+                        <a href="/real_time" class="action-btn">
+                            <i class="fas fa-video"></i> Monitoramento
+                        </a>
+                        <a href="/teacher_login" class="action-btn">
+                            <i class="fas fa-user-tie"></i> Área do Professor
+                        </a>
+                    </div>
+                    <div class="help-box">
+                        <h3>Precisa de ajuda?</h3>
+                        <p>Para registrar sua presença, você precisa estar cadastrado no sistema. Caso ainda não esteja, solicite o cadastro ao professor responsável.</p>
+                    </div>
+                </div>
+            </aside>
+        </main>
+
+        <footer>
+            &copy; 2024 Laboratório de Inteligência Aplicada - Sistema de Reconhecimento Facial para Controle de Acesso
+        </footer>
+    </div>
+
+    <!-- Script para remover mensagens flash automaticamente após algum tempo -->
+    <script>
+        document.addEventListener('DOMContentLoaded', function() {
+            // Verifica se há mensagens flash
+            const flashMessages = document.querySelectorAll('.flash-message');
+            
+            if (flashMessages.length > 0) {
+                // Para cada mensagem flash
+                flashMessages.forEach(message => {
+                    // Adiciona evento para fechar ao clicar no botão
+                    const closeBtn = message.querySelector('.close-btn');
+                    if (closeBtn) {
+                        closeBtn.addEventListener('click', function() {
+                            message.remove();
+                        });
+                    }
+                    
+                    // Remove após 8 segundos
+                    setTimeout(() => {
+                        message.style.opacity = '0';
+                        setTimeout(() => message.remove(), 500);
+                    }, 8000);
+                });
+                
+                // Se houver mensagem de sucesso, exibe um alerta
+                const successMessage = document.querySelector('.flash-message.success');
+                if (successMessage) {
+                    setTimeout(() => {
+                        alert(successMessage.textContent.trim());
+                    }, 500);
+                }
+            }
+        });
+    </script>
+</body>
+</html>

@@ -1,0 +1,1724 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Lista de Presenças</title>
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
+    <style>
+        :root {
+            --color-primary: #2196F3;
+            --color-primary-dark: #2980b9;
+            --color-primary-light: #BBDEFB;
+            --color-secondary: #607D8B;
+            --color-secondary-dark: #7f8c8d;
+            --color-success: #2ecc71;
+            --color-success-dark: #27ae60;
+            --color-warning: #f39c12;
+            --color-danger: #e74c3c;
+            --color-light: #F5F5F5;
+            --color-dark: #263238;
+            --color-text: #333333;
+            --color-text-light: #757575;
+            --shadow: 0 4px 6px rgba(0,0,0,0.1);
+            --transition: all 0.3s ease;
+        }
+
+        * {
+            margin: 0;
+            padding: 0;
+            box-sizing: border-box;
+            font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+        }
+
+        body {
+            background: linear-gradient(135deg, #f5f7fa 0%, #e0e6ed 100%);
+            min-height: 100vh;
+            color: var(--color-text);
+            line-height: 1.6;
+        }
+
+        .wrapper {
+            max-width: 1400px;
+            margin: 0 auto;
+            padding: 2rem;
+        }
+
+        header {
+            background-color: white;
+            box-shadow: var(--shadow);
+            padding: 1.5rem 0;
+            margin-bottom: 2rem;
+            border-radius: 10px;
+        }
+
+        .header-content {
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            max-width: 1200px;
+            margin: 0 auto;
+            padding: 0 2rem;
+            height: 100%;
+        }
+
+        .logo {
+            display: flex;
+            align-items: center;
+            height: 100%;
+        }
+
+        .logo-icon {
+            font-size: 2rem;
+            color: var(--color-primary);
+            margin-right: 1rem;
+        }
+
+        .logo-text {
+            display: flex;
+            flex-direction: column;
+            justify-content: center;
+        }
+
+        .logo-text h1 {
+            font-size: 1.8rem;
+            color: var(--color-dark);
+            margin: 0;
+            line-height: 1.2;
+        }
+
+        .logo-text p {
+            font-size: 1rem;
+            color: var(--color-text-light);
+            margin: 0;
+        }
+
+        .main-nav {
+            display: flex;
+            gap: 1.5rem;
+            justify-content: center;
+            align-items: center;
+            height: 100%;
+        }
+
+        .nav-link {
+            text-decoration: none;
+            color: var(--color-text);
+            font-weight: 500;
+            padding: 0.5rem 1rem;
+            border-radius: 5px;
+            transition: var(--transition);
+            text-align: center;
+            display: flex;
+            align-items: center;
+            height: 100%;
+        }
+
+        .nav-link:hover {
+            background-color: var(--color-primary-light);
+            color: var(--color-primary-dark);
+        }
+
+        .nav-link.active {
+            background-color: var(--color-primary);
+            color: white;
+        }
+
+        .panel {
+            background: white;
+            border-radius: 10px;
+            box-shadow: var(--shadow);
+            padding: 2rem;
+            margin-bottom: 2rem;
+        }
+
+        .panel-header {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            margin-bottom: 2rem;
+            flex-wrap: wrap;
+            gap: 1rem;
+        }
+
+        .panel-title {
+            font-size: 1.4rem;
+            color: var(--color-dark);
+            display: flex;
+            align-items: center;
+            gap: 0.75rem;
+        }
+
+        .panel-title i {
+            color: var(--color-primary);
+        }
+
+        .search-box {
+            display: flex;
+            gap: 10px;
+            align-items: center;
+            flex-wrap: nowrap;
+            margin-left: auto;
+        }
+
+        .search-box input {
+            width: 250px;
+            height: 45px;
+            margin: 0;
+            padding: 0.8rem;
+            border: 1px solid #ddd;
+            border-radius: 5px;
+            font-size: 1rem;
+        }
+
+        .search-box select {
+            width: 180px;
+            height: 45px;
+            margin: 0;
+            padding: 0.8rem;
+            border: 1px solid #ddd;
+            border-radius: 5px;
+            font-size: 1rem;
+        }
+
+        .search-box button {
+            width: 160px;
+            height: 45px;
+            margin: 0;
+            padding: 0.8rem;
+            border: none;
+            border-radius: 5px;
+            font-size: 1rem;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            gap: 0.5rem;
+            background-color: var(--color-success);
+            color: white;
+            cursor: pointer;
+            transition: var(--transition);
+        }
+
+        .search-box button:hover {
+            background-color: var(--color-success-dark);
+            transform: translateY(-2px);
+            box-shadow: 0 4px 8px rgba(0,0,0,0.1);
+        }
+
+        .action-btn {
+            display: inline-flex;
+            align-items: center;
+            gap: 0.5rem;
+            padding: 0.8rem 1.5rem;
+            background-color: var(--color-primary);
+            color: white;
+            border: none;
+            border-radius: 5px;
+            font-size: 1rem;
+            font-weight: 500;
+            cursor: pointer;
+            text-decoration: none;
+            transition: var(--transition);
+        }
+
+        .action-btn:hover {
+            background-color: var(--color-primary-dark);
+            transform: translateY(-2px);
+            box-shadow: 0 4px 8px rgba(0,0,0,0.1);
+        }
+
+        .action-btn.success {
+            background-color: var(--color-success);
+        }
+
+        .action-btn.success:hover {
+            background-color: var(--color-success-dark);
+        }
+
+        .action-btn.danger {
+            background-color: var(--color-danger);
+        }
+
+        .action-btn.danger:hover {
+            background-color: #c0392b;
+        }
+
+        .action-btn.small {
+            padding: 8px 16px;
+            font-size: 14px;
+            margin-top: 10px;
+            background-color: var(--color-primary);
+            color: white;
+            border: none;
+            border-radius: 4px;
+            cursor: pointer;
+            transition: all 0.3s ease;
+            display: flex;
+            align-items: center;
+            gap: 8px;
+        }
+
+        .action-btn.small:hover {
+            background-color: var(--color-primary-dark);
+            transform: translateY(-2px);
+        }
+
+        .action-btn.small i {
+            font-size: 16px;
+        }
+
+        .action-btn.warning {
+            background-color: var(--color-warning);
+        }
+
+        .action-btn.warning:hover {
+            background-color: #e67e22;
+        }
+
+        .action-btn.info {
+            background-color: var(--color-primary);
+        }
+
+        .action-btn.info:hover {
+            background-color: var(--color-primary-dark);
+        }
+
+        .action-btn.small.info {
+            background-color: #DAA520; /* Cor mostarda */
+        }
+
+        .action-btn.small.info:hover {
+            background-color: #B8860B; /* Versão mais escura do mostarda */
+        }
+
+        .action-btn.small.danger {
+            background-color: #FF0000; /* Vermelho puro */
+        }
+
+        .action-btn.small.danger:hover {
+            background-color: #CC0000; /* Versão mais escura do vermelho */
+        }
+
+        table {
+            width: 100%;
+            border-collapse: collapse;
+            margin-top: 1rem;
+            box-shadow: var(--shadow);
+            border-radius: 8px;
+            overflow: hidden;
+        }
+
+        th, td {
+            padding: 1rem;
+            text-align: left;
+            border-bottom: 1px solid #eee;
+        }
+
+        th {
+            background: var(--color-primary-light);
+            color: var(--color-dark);
+            font-weight: 600;
+        }
+
+        tr:hover {
+            background: #f8f9fa;
+        }
+
+        tr:last-child td {
+            border-bottom: none;
+        }
+
+        .badge {
+            padding: 0.25rem 0.5rem;
+            border-radius: 5px;
+            font-size: 0.875rem;
+            display: inline-block;
+        }
+
+        .badge-blue {
+            background: #e3f2fd;
+            color: #1976d2;
+        }
+
+        .badge-green {
+            background: #e8f5e9;
+            color: #2e7d32;
+        }
+
+        .actions-cell {
+            display: flex;
+            gap: 0.5rem;
+        }
+
+        /* MODAL DE CONFIRMAÇÃO E EDIÇÃO */
+        .modal {
+            display: none;
+            position: fixed;
+            top: 0;
+            left: 0;
+            width: 100%;
+            height: 100%;
+            background: rgba(0, 0, 0, 0.5);
+            justify-content: center;
+            align-items: center;
+            z-index: 1000;
+            overflow-y: auto;
+            padding: 2rem;
+        }
+
+        .modal-content {
+            background: white;
+            padding: 2rem;
+            border-radius: 10px;
+            width: 100%;
+            max-width: 500px;
+            box-shadow: 0 4px 15px rgba(0,0,0,0.2);
+            animation: fadeIn 0.3s;
+            position: relative;
+            margin: auto;
+        }
+
+        .edit-modal-content {
+            max-width: 600px;
+        }
+
+        @keyframes fadeIn {
+            from { opacity: 0; transform: scale(0.95); }
+            to { opacity: 1; transform: scale(1); }
+        }
+
+        .modal-header {
+            margin-bottom: 1.5rem;
+            text-align: center;
+            position: relative;
+        }
+
+        .modal-header h3 {
+            font-size: 1.5rem;
+            color: var(--color-dark);
+        }
+
+        .close-modal {
+            position: absolute;
+            top: -1rem;
+            right: -1rem;
+            width: 30px;
+            height: 30px;
+            border-radius: 50%;
+            color: black;
+            border: none;
+            cursor: pointer;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            font-size: 1.2rem;
+            transition: var(--transition);
+        }
+
+        .close-modal:hover {
+            transform: scale(1.1);
+        }
+
+        .modal-body {
+            margin-bottom: 1.5rem;
+        }
+
+        .form-group {
+            margin-bottom: 1.5rem;
+        }
+
+        .form-group label {
+            display: block;
+            margin-bottom: 0.5rem;
+            font-weight: 500;
+            color: var(--color-dark);
+        }
+
+        .form-control {
+            padding: 8px 12px;
+            width: 100%;
+            border: 1px solid #e0e0e0;
+            border-radius: 4px;
+            font-size: 14px;
+            color: var(--color-text);
+            background-color: white;
+            transition: all 0.3s ease;
+        }
+
+        .form-control:hover {
+            border-color: var(--color-primary);
+        }
+
+        .form-control:focus {
+            outline: none;
+            border-color: var(--color-primary);
+            box-shadow: 0 0 0 2px rgba(33, 150, 243, 0.2);
+        }
+
+        select.form-control {
+            appearance: none;
+            background-image: url("data:image/svg+xml;charset=UTF-8,%3csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23333' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3e%3cpolyline points='6 9 12 15 18 9'%3e%3c/polyline%3e%3c/svg%3e");
+            background-repeat: no-repeat;
+            background-position: right 1rem center;
+            background-size: 1em;
+        }
+
+        .modal-buttons {
+            display: flex;
+            justify-content: flex-end;
+            gap: 1rem;
+        }
+
+        .user-profile-image {
+            width: 200px;
+            height: 200px;
+            border-radius: 10px;
+            margin: 0 auto 1.5rem auto;
+            display: block;
+            object-fit: cover;
+            border: 3px solid var(--color-primary-light);
+            cursor: pointer;
+            transition: var(--transition);
+        }
+
+        .user-profile-image:hover {
+            border-color: var(--color-primary);
+            transform: scale(1.05);
+            box-shadow: 0 4px 8px rgba(0,0,0,0.1);
+        }
+
+        .profile-container {
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            margin-bottom: 1.5rem;
+            position: relative;
+        }
+
+        .profile-container p {
+            color: var(--color-text-light);
+            font-size: 0.9rem;
+            margin-top: 0.5rem;
+            text-align: center;
+        }
+
+        .profile-container::after {
+            content: '\f030';
+            font-family: 'Font Awesome 5 Free';
+            font-weight: 900;
+            position: absolute;
+            top: 0;
+            right: 0;
+            background: var(--color-primary);
+            color: white;
+            width: 30px;
+            height: 30px;
+            border-radius: 50%;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            font-size: 0.8rem;
+            opacity: 0;
+            transition: var(--transition);
+        }
+
+        .profile-container:hover::after {
+            opacity: 1;
+        }
+
+        footer {
+            text-align: center;
+            margin-top: 3rem;
+            padding: 2rem 0;
+            color: var(--color-text-light);
+            font-size: 0.9rem;
+            border-top: 1px solid #eee;
+        }
+
+        /* Responsive design */
+        @media (max-width: 1100px) {
+            .header-content {
+                flex-direction: column;
+                gap: 1rem;
+                text-align: center;
+            }
+            
+            .main-nav {
+                flex-wrap: wrap;
+                justify-content: center;
+            }
+        }
+
+        @media (max-width: 768px) {
+            .panel-header {
+                flex-direction: column;
+                align-items: flex-start;
+            }
+
+            .search-box {
+                flex-direction: column;
+                width: 100%;
+            }
+
+            .search-box input,
+            .search-box select {
+                width: 100%;
+            }
+
+            .wrapper {
+                padding: 1rem;
+            }
+            
+            .panel {
+                padding: 1.5rem;
+            }
+
+            table {
+                display: block;
+                overflow-x: auto;
+            }
+
+            .actions-cell {
+                flex-direction: column;
+            }
+
+            .action-btn.small {
+                width: 100%;
+                justify-content: center;
+            }
+        }
+
+        .modal-scrollable {
+            max-height: 400px;
+            overflow-y: auto;
+            margin-bottom: 1.5rem;
+            padding-right: 0.5rem;
+        }
+
+        .modal-scrollable::-webkit-scrollbar {
+            width: 8px;
+        }
+
+        .modal-scrollable::-webkit-scrollbar-track {
+            background: #f1f1f1;
+            border-radius: 4px;
+        }
+
+        .modal-scrollable::-webkit-scrollbar-thumb {
+            background: var(--color-primary-light);
+            border-radius: 4px;
+        }
+
+        .modal-scrollable::-webkit-scrollbar-thumb:hover {
+            background: var(--color-primary);
+        }
+
+        .attendance-item {
+            padding: 0.75rem;
+            border-radius: 6px;
+            margin-bottom: 0.75rem;
+            background-color: var(--color-light);
+            border-left: 3px solid var(--color-primary);
+        }
+
+        .attendance-date {
+            font-size: 0.9rem;
+            font-weight: 600;
+            color: var(--color-dark);
+            margin-bottom: 0.25rem;
+        }
+
+        .attendance-detail {
+            font-size: 0.85rem;
+            color: var(--color-text-light);
+        }
+
+        .empty-state {
+            text-align: center;
+            padding: 2rem 0;
+            color: var(--color-text-light);
+        }
+
+        .empty-state i {
+            font-size: 3rem;
+            color: var(--color-secondary);
+            margin-bottom: 1rem;
+            display: block;
+        }
+
+        .attendance-group {
+            margin-bottom: 2rem;
+            background: white;
+            border-radius: 8px;
+            overflow: hidden;
+            box-shadow: 0 2px 4px rgba(0,0,0,0.05);
+        }
+
+        .attendance-date-header {
+            background: var(--color-primary-light);
+            color: var(--color-dark);
+            padding: 0.75rem 1rem;
+            font-weight: 600;
+            display: flex;
+            align-items: center;
+            gap: 0.5rem;
+        }
+
+        .attendance-item {
+            padding: 1rem;
+            border-bottom: 1px solid #eee;
+            display: flex;
+            align-items: center;
+            gap: 1rem;
+            transition: var(--transition);
+        }
+
+        .attendance-item:last-child {
+            border-bottom: none;
+        }
+
+        .attendance-item:hover {
+            background: var(--color-light);
+        }
+
+        .attendance-time {
+            min-width: 100px;
+            color: var(--color-text-light);
+            font-size: 0.9rem;
+            display: flex;
+            align-items: center;
+            gap: 0.5rem;
+        }
+
+        .attendance-details {
+            flex: 1;
+            display: flex;
+            flex-direction: column;
+            gap: 0.25rem;
+        }
+
+        .attendance-lab {
+            color: var(--color-dark);
+            font-weight: 500;
+            display: flex;
+            align-items: center;
+            gap: 0.5rem;
+        }
+
+        .attendance-source {
+            font-size: 0.85rem;
+            color: var(--color-text-light);
+            display: flex;
+            align-items: center;
+            gap: 0.5rem;
+        }
+
+        .empty-state {
+            text-align: center;
+            padding: 2rem;
+            color: var(--color-text-light);
+        }
+
+        .empty-state i {
+            font-size: 2.5rem;
+            color: var(--color-secondary);
+            margin-bottom: 1rem;
+        }
+
+        .empty-state p {
+            margin: 0;
+            font-size: 1rem;
+        }
+
+        .modal-scrollable {
+            max-height: 500px;
+            overflow-y: auto;
+            padding: 1rem;
+        }
+
+        .modal-scrollable::-webkit-scrollbar {
+            width: 8px;
+        }
+
+        .modal-scrollable::-webkit-scrollbar-track {
+            background: #f1f1f1;
+            border-radius: 4px;
+        }
+
+        .modal-scrollable::-webkit-scrollbar-thumb {
+            background: var(--color-primary-light);
+            border-radius: 4px;
+        }
+
+        .modal-scrollable::-webkit-scrollbar-thumb:hover {
+            background: var(--color-primary);
+        }
+
+        /* Estilos para os filtros */
+        .filter-controls {
+            background-color: var(--color-light);
+            border-radius: 8px;
+            padding: 1rem;
+            margin-bottom: 1.5rem;
+            box-shadow: 0 1px 3px rgba(0,0,0,0.05);
+        }
+
+        .filter-row {
+            display: flex;
+            gap: 1rem;
+            margin-bottom: 1rem;
+            flex-wrap: wrap;
+        }
+
+        .filter-group {
+            flex: 1;
+            min-width: 200px;
+        }
+
+        .filter-group label {
+            display: block;
+            margin-bottom: 0.5rem;
+            font-weight: 500;
+            color: var(--color-dark);
+            font-size: 0.9rem;
+        }
+
+        .filter-buttons {
+            display: flex;
+            gap: 0.5rem;
+            justify-content: flex-end;
+        }
+
+        @media (max-width: 768px) {
+            .filter-row {
+                flex-direction: column;
+            }
+
+            .filter-buttons {
+                flex-direction: column;
+            }
+
+            .filter-buttons button {
+                width: 100%;
+            }
+        }
+
+        /* Estilos para mensagens de alerta */
+        .alert {
+            padding: 1rem;
+            margin-bottom: 1rem;
+            border-radius: 5px;
+            display: flex;
+            align-items: center;
+            gap: 0.75rem;
+            animation: fadeInDown 0.3s;
+        }
+        
+        .alert i {
+            font-size: 1.25rem;
+        }
+        
+        .alert-success {
+            background-color: #d4edda;
+            color: #155724;
+            border: 1px solid #c3e6cb;
+        }
+        
+        .alert-danger {
+            background-color: #f8d7da;
+            color: #721c24;
+            border: 1px solid #f5c6cb;
+        }
+        
+        @keyframes fadeInDown {
+            from {
+                opacity: 0;
+                transform: translateY(-10px);
+            }
+            to {
+                opacity: 1;
+                transform: translateY(0);
+            }
+        }
+    </style>
+</head>
+<body>
+    <div class="wrapper">
+        <header>
+            <div class="header-content">
+                <div class="logo">
+                    <div class="logo-icon">
+                        <i class="fas fa-user-check"></i>
+                    </div>
+                    <div class="logo-text">
+                        <h1>Sistema de Presença</h1>
+                        <p>Laboratório de Inteligência Aplicada</p>
+                    </div>
+                </div>
+                <nav class="main-nav">
+                    <a href="/" class="nav-link">Início</a>
+                    <a href="/recognize" class="nav-link">Registrar Presença</a>
+                    <a href="/real_time" class="nav-link">Monitoramento</a>
+                    <a href="/attendance" class="nav-link active">Gestão</a>
+                </nav>
+            </div>
+        </header>
+
+        <div class="panel">
+            <div class="panel-header">
+                <h2 class="panel-title">
+                    <i class="fas fa-users"></i> Lista de presenças
+                </h2>
+                <div class="search-box">
+                    <input type="text" id="searchInput" placeholder="Buscar por nome...">
+                    <select id="filterUserType" class="form-control" style="min-width: 150px;">
+                        <option value="">Todos os tipos</option>
+                        <option value="student">Estudantes</option>
+                        <option value="teacher">Professores</option>
+                    </select>
+                    <button onclick="exportToCSV()" class="action-btn success">
+                        <i class="fas fa-file-download"></i> Exportar CSV
+                    </button>
+                </div>
+            </div>
+
+            <table>
+                <thead>
+                    <tr>
+                        <th>Nome</th>
+                        <th>Email</th>
+                        <th>Tipo</th>
+                        <th>Laboratórios e Presenças</th>
+                        <th>Ações</th>
+                    </tr>
+                </thead>
+                <tbody id="tableBody">
+                    {% for student_id, student in students.items() %}
+                    <tr id="row-{{ student_id }}">
+                        <td>{{ student[0] }}</td>
+                        <td>{{ student[1] }}</td>
+                        <td>
+                            <span class="badge {% if student[2] == 'student' %}badge-blue{% else %}badge-green{% endif %}">
+                                {% if student[2] == 'student' %}Estudante{% else %}Professor{% endif %}
+                            </span>
+                        </td>
+                        <td>
+                            {% if student[3] %}
+                                {% for class_, attendance in student[3].items() %}
+                                    <div><strong>{{ class_ }}:</strong> {{ attendance }}</div>
+                                {% endfor %}
+                            {% else %}
+                                <span class="badge badge-blue">Nenhum laboratório registrado</span>
+                            {% endif %}
+                        </td>
+                        <td class="actions-cell">
+                            <button class="action-btn small" onclick="openEditModal('{{ student_id }}', '{{ student[0] }}', '{{ student[1] }}', '{{ student[2] }}')">
+                                <i class="fas fa-edit"></i> Editar
+                            </button>
+                            <button class="action-btn small info" onclick="openHistoryModal('{{ student_id }}', '{{ student[0] }}')">
+                                <i class="fas fa-history"></i> Histórico
+                            </button>
+                            <button class="action-btn small danger" onclick="openDeleteModal('{{ student_id }}', '{{ student[0] }}')">
+                                <i class="fas fa-trash"></i> Excluir
+                            </button>
+                        </td>
+                    </tr>
+                    {% endfor %}
+                </tbody>
+            </table>
+        </div>
+
+        <footer>
+            &copy; 2024 Laboratório de Inteligência Aplicada - Sistema de Reconhecimento Facial para Controle de Presença
+        </footer>
+    </div>
+
+    <!-- MODAL DE CONFIRMAÇÃO DE REMOÇÃO -->
+    <div id="deleteModal" class="modal">
+        <div class="modal-content">
+            <div class="modal-header">
+                <h3>Confirmar exclusão</h3>
+                <button class="close-modal" onclick="closeDeleteModal()">&times;</button>
+            </div>
+            <div class="modal-body">
+                <p>Tem certeza que deseja remover <span id="studentName" class="fw-bold"></span>?</p>
+                <p>Esta ação não pode ser desfeita.</p>
+            </div>
+            <div class="modal-buttons">
+                <button class="action-btn" onclick="closeDeleteModal()">Cancelar</button>
+                <button class="action-btn danger" id="confirmDelete">Sim, remover</button>
+            </div>
+        </div>
+    </div>
+
+    <!-- MODAL DE EDIÇÃO -->
+    <div id="editModal" class="modal">
+        <div class="modal-content edit-modal-content">
+            <div class="modal-header">
+                <h3>Editar Usuário</h3>
+                <button class="close-modal" onclick="closeEditModal()">&times;</button>
+            </div>
+            <div class="modal-body">
+                <div class="profile-container">
+                    <img id="userImage" src="" alt="Foto do Usuário" class="user-profile-image">
+                    <p>Foto de Perfil Cadastrada</p>
+                    <button id="recapturePhotoBtn" class="action-btn small">
+                        <i class="fas fa-camera"></i> Recadastrar Foto
+                    </button>
+                </div>
+                
+                <form id="editForm">
+                    <input type="hidden" id="editStudentId">
+                    <div class="form-group">
+                        <label for="editName">Nome</label>
+                        <input type="text" id="editName" class="form-control" required>
+                    </div>
+                    <div class="form-group">
+                        <label for="editEmail">Email</label>
+                        <input type="email" id="editEmail" class="form-control" required>
+                    </div>
+                    <div class="form-group">
+                        <label for="editType">Tipo de Usuário</label>
+                        <select id="editType" class="form-control">
+                            <option value="student">Estudante</option>
+                            <option value="teacher">Professor</option>
+                        </select>
+                    </div>
+                </form>
+            </div>
+            <div class="modal-buttons">
+                <button class="action-btn" onclick="closeEditModal()">Cancelar</button>
+                <button class="action-btn success" id="confirmEdit">Salvar</button>
+            </div>
+        </div>
+    </div>
+
+    <!-- MODAL DE HISTÓRICO DE PRESENÇAS -->
+    <div id="historyModal" class="modal">
+        <div class="modal-content">
+            <div class="modal-header">
+                <h3><i class="fas fa-history"></i> Histórico de Presenças</h3>
+                <button class="close-modal" onclick="closeHistoryModal()">&times;</button>
+            </div>
+            <div class="modal-body">
+                <h4 id="historyStudentName" class="text-center"></h4>
+                
+                <!-- Filtros de data -->
+                <div class="filter-controls">
+                    <div class="filter-row">
+                        <div class="filter-group">
+                            <label for="filterDateSelect">
+                                <i class="fas fa-calendar-day"></i> Filtrar por data:
+                            </label>
+                            <select id="filterDateSelect" class="form-control">
+                                <option value="">Todas as datas</option>
+                                <!-- Opções serão preenchidas dinamicamente -->
+                            </select>
+                        </div>
+                        
+                        <div class="filter-group">
+                            <label for="filterMonthSelect">
+                                <i class="fas fa-calendar-alt"></i> Filtrar por mês:
+                            </label>
+                            <select id="filterMonthSelect" class="form-control">
+                                <option value="">Todos os meses</option>
+                                <!-- Opções serão preenchidas dinamicamente -->
+                            </select>
+                        </div>
+                    </div>
+                    
+                    <div class="filter-buttons">
+                        <button id="applyFiltersBtn" class="action-btn small">
+                            <i class="fas fa-filter"></i> Aplicar
+                        </button>
+                        <button id="clearFiltersBtn" class="action-btn small warning">
+                            <i class="fas fa-broom"></i> Limpar
+                        </button>
+                    </div>
+                </div>
+                
+                <div id="historyContent" class="modal-scrollable">
+                    <!-- O conteúdo do histórico será preenchido dinamicamente -->
+                </div>
+            </div>
+            <div class="modal-buttons">
+                <button class="action-btn" onclick="closeHistoryModal()">
+                    <i class="fas fa-times"></i> Fechar
+                </button>
+            </div>
+        </div>
+    </div>
+
+    <script>
+        // Variáveis para rastrear o estudante sendo editado ou excluído
+        let studentToDelete = "";
+        let studentToEdit = "";
+
+        // Modal de exclusão
+        function openDeleteModal(studentId, name) {
+            studentToDelete = studentId;
+            document.getElementById("studentName").textContent = name;
+            document.getElementById("deleteModal").style.display = "flex";
+        }
+
+        function closeDeleteModal() {
+            document.getElementById("deleteModal").style.display = "none";
+        }
+
+        // Modal de edição
+        function openEditModal(studentId, name, email, type) {
+            studentToEdit = studentId;
+            
+            // Preenche o formulário
+            document.getElementById("editStudentId").value = studentId;
+            document.getElementById("editName").value = name;
+            document.getElementById("editEmail").value = email;
+            document.getElementById("editType").value = type;
+            
+            // Carrega a imagem do usuário - usando a rota check_image para gerar URL assinada
+            const userImage = document.getElementById("userImage");
+            userImage.src = '/static/recognized/recognized.png'; // Imagem padrão enquanto carrega
+            
+            // Faz uma requisição para obter a URL assinada da imagem
+            fetch(`/check_image/${studentId}`)
+                .then(response => response.json())
+                .then(data => {
+                    if (data.success && data.image_url) {
+                        userImage.src = data.image_url;
+                        console.log("Imagem carregada com URL assinada:", data.image_url);
+                    } else {
+                        console.warn("Não foi possível obter a URL da imagem, usando imagem padrão.");
+                    }
+                })
+                .catch(error => {
+                    console.error("Erro ao buscar URL da imagem:", error);
+                });
+            
+            // Exibe o modal
+            document.getElementById("editModal").style.display = "flex";
+        }
+
+        function closeEditModal() {
+            document.getElementById("editModal").style.display = "none";
+        }
+
+        // Filtro por tipo de usuário
+        document.getElementById("filterUserType").addEventListener("change", function() {
+            const filterValue = this.value.toLowerCase();
+            const rows = document.getElementById("tableBody").getElementsByTagName("tr");
+            
+            for (let i = 0; i < rows.length; i++) {
+                // Obtém o texto do tipo de usuário (da terceira coluna, posição 2)
+                const userType = rows[i].getElementsByTagName("td")[2].querySelector("span").textContent.toLowerCase();
+                
+                // Verifica se corresponde ao filtro
+                if (!filterValue || (filterValue === "student" && userType.includes("estudante")) || 
+                    (filterValue === "teacher" && userType.includes("professor"))) {
+                    // Se não houver filtro ou o tipo corresponder, mostra a linha
+                    if (rows[i].style.display === "none" && document.getElementById("searchInput").value) {
+                        // Caso já esteja oculto pelo filtro de busca, mantém oculto
+                        rows[i].style.display = "none";
+                    } else {
+                        rows[i].style.display = "";
+                    }
+                } else {
+                    // Se não corresponder ao filtro, oculta a linha
+                    rows[i].style.display = "none";
+                }
+            }
+        });
+
+        // Combinação dos filtros de busca e tipo
+        document.getElementById("searchInput").addEventListener("keyup", function() {
+            const searchValue = this.value.toLowerCase();
+            const userTypeFilter = document.getElementById("filterUserType").value.toLowerCase();
+            const rows = document.getElementById("tableBody").getElementsByTagName("tr");
+            
+            for (let i = 0; i < rows.length; i++) {
+                const name = rows[i].getElementsByTagName("td")[0].textContent.toLowerCase();
+                const email = rows[i].getElementsByTagName("td")[1].textContent.toLowerCase();
+                const userType = rows[i].getElementsByTagName("td")[2].querySelector("span").textContent.toLowerCase();
+                
+                // Verifica se corresponde ao filtro de texto
+                const matchesSearch = name.includes(searchValue) || email.includes(searchValue);
+                
+                // Verifica se corresponde ao filtro de tipo
+                const matchesType = !userTypeFilter || 
+                                  (userTypeFilter === "student" && userType.includes("estudante")) || 
+                                  (userTypeFilter === "teacher" && userType.includes("professor"));
+                
+                // Mostra a linha apenas se corresponder a ambos os filtros
+                if (matchesSearch && matchesType) {
+                    rows[i].style.display = "";
+                } else {
+                    rows[i].style.display = "none";
+                }
+            }
+        });
+
+        // Função para recadastro de foto
+        document.getElementById("recapturePhotoBtn").addEventListener("click", function() {
+            const studentId = document.getElementById("editStudentId").value;
+            const studentName = document.getElementById("editName").value;
+            
+            if (!studentId || !studentName) {
+                alert("Erro ao identificar o aluno.");
+                return;
+            }
+            
+            // Fecha o modal de edição
+            closeEditModal();
+            
+            // Redireciona para a página de recadastro (usando a nova rota com o parâmetro "name")
+            window.location.href = `/reupload_photo_form/${studentId}/${encodeURIComponent(studentName)}`;
+        });
+
+        // Evento de remoção de aluno
+        document.getElementById("confirmDelete").addEventListener("click", function() {
+            // Desabilita o botão e mostra indicador de carregamento
+            const deleteButton = document.getElementById("confirmDelete");
+            const cancelButton = document.querySelector("#deleteModal .action-btn:not(.danger)");
+            const originalText = deleteButton.innerHTML;
+            
+            deleteButton.disabled = true;
+            cancelButton.disabled = true;
+            deleteButton.innerHTML = '<i class="fas fa-spinner fa-spin"></i> Removendo...';
+            
+            // Adiciona uma mensagem de status
+            const modalBody = document.querySelector("#deleteModal .modal-body");
+            const statusMsg = document.createElement("p");
+            statusMsg.className = "text-center";
+            statusMsg.innerHTML = "Removendo usuário e seus históricos...";
+            modalBody.appendChild(statusMsg);
+            
+            console.log(`Iniciando remoção do usuário ID: ${studentToDelete}`);
+            
+            fetch(`/remove_student/${studentToDelete}`, { 
+                method: 'DELETE',
+                headers: {
+                    'Accept': 'application/json'
+                }
+            })
+            .then(response => {
+                console.log(`Resposta do servidor: ${response.status}`);
+                if (!response.ok) {
+                    throw new Error(`Erro de servidor: ${response.status}`);
+                }
+                return response.json();
+            })
+            .then(data => {
+                console.log("Dados recebidos:", data);
+                if (data.success) {
+                    // Remove a linha da tabela
+                    const row = document.getElementById(`row-${studentToDelete}`);
+                    if (row) {
+                        row.remove();
+                    }
+                    
+                    // Fecha o modal
+                    closeDeleteModal();
+                    
+                    // Exibe mensagem de sucesso
+                    const successMsg = document.createElement("div");
+                    successMsg.className = "alert alert-success";
+                    successMsg.innerHTML = '<i class="fas fa-check-circle"></i> Aluno removido com sucesso!';
+                    
+                    // Adiciona a mensagem antes da tabela
+                    const panel = document.querySelector(".panel");
+                    panel.insertBefore(successMsg, panel.querySelector("table"));
+                    
+                    // Remove a mensagem após 3 segundos
+                    setTimeout(() => {
+                        successMsg.remove();
+                    }, 3000);
+                } else {
+                    throw new Error(data.message || "Erro desconhecido ao remover aluno");
+                }
+            })
+            .catch(error => {
+                console.error("Erro:", error);
+                
+                // Atualiza a mensagem de status
+                statusMsg.innerHTML = `<span style="color: red">Erro: ${error.message}</span>`;
+                
+                // Exibe mensagem de erro no modal
+                const errorMsg = document.createElement("div");
+                errorMsg.className = "alert alert-danger";
+                errorMsg.style.marginTop = "1rem";
+                errorMsg.innerHTML = `<i class="fas fa-exclamation-circle"></i> ${error.message}`;
+                
+                // Adiciona a mensagem ao modal
+                modalBody.appendChild(errorMsg);
+                
+                // Reabilita o botão de cancelar
+                cancelButton.disabled = false;
+            })
+            .finally(() => {
+                // Reabilita o botão de confirmação e restaura seu texto original
+                deleteButton.disabled = false;
+                deleteButton.innerHTML = originalText;
+            });
+        });
+
+        // Evento de edição de aluno
+        document.getElementById("confirmEdit").addEventListener("click", function() {
+            const studentId = document.getElementById("editStudentId").value;
+            const name = document.getElementById("editName").value;
+            const email = document.getElementById("editEmail").value;
+            const userType = document.getElementById("editType").value;
+            
+            if (!name || !email) {
+                alert("Por favor, preencha todos os campos obrigatórios.");
+                return;
+            }
+            
+            // Desabilita o botão durante o processo de atualização
+            const editButton = document.getElementById("confirmEdit");
+            const originalText = editButton.innerHTML;
+            editButton.disabled = true;
+            editButton.innerHTML = '<i class="fas fa-spinner fa-spin"></i> Processando...';
+            
+            // Dados a serem enviados para o servidor
+            const userData = {
+                name: name,
+                email: email,
+                userType: userType
+            };
+            
+            fetch(`/edit_student/${studentId}`, {
+                method: 'POST',
+                headers: {
+                    'Content-Type': 'application/json',
+                },
+                body: JSON.stringify(userData)
+            })
+            .then(response => {
+                if (!response.ok) {
+                    throw new Error(`Erro de servidor: ${response.status}`);
+                }
+                return response.json();
+            })
+            .then(data => {
+                if (data.success) {
+                    // Atualiza as informações na tabela
+                    const row = document.getElementById(`row-${studentId}`);
+                    row.cells[0].textContent = name;
+                    row.cells[1].textContent = email;
+                    
+                    // Atualiza o tipo de usuário
+                    const typeCell = row.cells[2].querySelector("span");
+                    if (userType === "student") {
+                        typeCell.className = "badge badge-blue";
+                        typeCell.textContent = "Estudante";
+                    } else {
+                        typeCell.className = "badge badge-green";
+                        typeCell.textContent = "Professor";
+                    }
+                    
+                    // Mostra mensagem de sucesso
+                    const successAlert = document.createElement("div");
+                    successAlert.className = "alert alert-success";
+                    successAlert.innerHTML = `
+                        <i class="fas fa-check-circle"></i> Dados do aluno atualizados com sucesso!
+                    `;
+                    
+                    // Adiciona a mensagem ao modal
+                    const modalBody = document.querySelector("#editModal .modal-body");
+                    modalBody.prepend(successAlert);
+                    
+                    // Remove a mensagem após 3 segundos e fecha o modal
+                    setTimeout(() => {
+                        successAlert.remove();
+                        closeEditModal();
+                    }, 2000);
+                } else {
+                    throw new Error(data.message || "Erro desconhecido ao atualizar dados");
+                }
+            })
+            .catch(error => {
+                console.error("Erro:", error);
+                
+                // Exibe uma mensagem de erro no modal
+                const errorAlert = document.createElement("div");
+                errorAlert.className = "alert alert-danger";
+                errorAlert.innerHTML = `
+                    <i class="fas fa-exclamation-circle"></i> Erro ao atualizar dados: ${error.message}
+                `;
+                
+                // Adiciona a mensagem ao modal
+                const modalBody = document.querySelector("#editModal .modal-body");
+                modalBody.prepend(errorAlert);
+                
+                // Remove a mensagem após 5 segundos
+                setTimeout(() => {
+                    errorAlert.remove();
+                }, 5000);
+            })
+            .finally(() => {
+                // Reabilita o botão independente do resultado
+                editButton.disabled = false;
+                editButton.innerHTML = originalText;
+            });
+        });
+
+        // Função para exportar dados para CSV
+        function exportToCSV() {
+            const table = document.querySelector("table");
+            let csv = [];
+            const rows = table.querySelectorAll("tr");
+            
+            for (let i = 0; i < rows.length; i++) {
+                const row = [], cols = rows[i].querySelectorAll("td, th");
+                
+                for (let j = 0; j < cols.length; j++) {
+                    // Remove HTML e limpa o texto
+                    let data = cols[j].innerText.replace(/(\r\n|\n|\r)/gm, " ").replace(/"/g, '""');
+                    row.push('"' + data + '"');
+                }
+                
+                csv.push(row.join(","));
+            }
+            
+            const csvString = csv.join("\n");
+            const filename = "lista_de_presenca_LIA_" + new Date().toISOString().slice(0, 10) + ".csv";
+            const link = document.createElement("a");
+            
+            link.style.display = "none";
+            link.setAttribute("target", "_blank");
+            link.setAttribute("href", "data:text/csv;charset=utf-8," + encodeURIComponent(csvString));
+            link.setAttribute("download", filename);
+            document.body.appendChild(link);
+            link.click();
+            document.body.removeChild(link);
+        }
+
+        // Modal de histórico
+        function openHistoryModal(studentId, name) {
+            document.getElementById("historyStudentName").textContent = `Histórico de ${name}`;
+            
+            // Exibe um indicador de carregamento
+            document.getElementById("historyContent").innerHTML = `
+                <div class="empty-state">
+                    <i class="fas fa-spinner fa-spin"></i>
+                    <p>Carregando histórico...</p>
+                </div>
+            `;
+            
+            // Exibe o modal
+            document.getElementById("historyModal").style.display = "flex";
+            
+            // Limpa os filtros
+            document.getElementById("filterDateSelect").innerHTML = '<option value="">Todas as datas</option>';
+            document.getElementById("filterMonthSelect").innerHTML = '<option value="">Todos os meses</option>';
+            
+            // Armazena o ID do aluno para filtros futuros
+            currentStudentId = studentId;
+            
+            // Busca o histórico de presenças sem filtros
+            fetchAttendanceHistory(studentId);
+        }
+        
+        // Variável para armazenar o ID do aluno atual
+        let currentStudentId = null;
+        
+        // Função para buscar histórico com filtros opcionais
+        function fetchAttendanceHistory(studentId, dateFilter = null, monthFilter = null) {
+            // Constrói a URL com os filtros
+            let url = `/get_attendance_history/${studentId}`;
+            const params = [];
+            
+            if (dateFilter) {
+                params.push(`date=${encodeURIComponent(dateFilter)}`);
+            }
+            
+            if (monthFilter) {
+                params.push(`month=${encodeURIComponent(monthFilter)}`);
+            }
+            
+            if (params.length > 0) {
+                url += `?${params.join('&')}`;
+            }
+            
+            console.log("Buscando histórico com URL:", url);
+            
+            // Exibe um indicador de carregamento no conteúdo
+            document.getElementById("historyContent").innerHTML = `
+                <div class="empty-state">
+                    <i class="fas fa-spinner fa-spin"></i>
+                    <p>Carregando histórico...</p>
+                </div>
+            `;
+            
+            // Busca o histórico de presenças
+            fetch(url)
+                .then(response => {
+                    console.log("Resposta recebida:", response.status);
+                    return response.json();
+                })
+                .then(data => {
+                    console.log("Dados recebidos:", data);
+                    
+                    if (data.success) {
+                        const historyContent = document.getElementById("historyContent");
+                        
+                        // Preenche os seletores de filtro se não estiverem sendo aplicados filtros
+                        if (!dateFilter && !monthFilter) {
+                            // Preenche o seletor de datas
+                            const dateSelect = document.getElementById("filterDateSelect");
+                            dateSelect.innerHTML = '<option value="">Todas as datas</option>';
+                            
+                            if (data.filter_options && data.filter_options.dates && data.filter_options.dates.length > 0) {
+                                console.log("Opções de datas disponíveis:", data.filter_options.dates);
+                                data.filter_options.dates.forEach(date => {
+                                    const option = document.createElement("option");
+                                    option.value = date;
+                                    option.textContent = date;
+                                    dateSelect.appendChild(option);
+                                });
+                            } else {
+                                console.log("Nenhuma opção de data disponível");
+                            }
+                            
+                            // Preenche o seletor de meses
+                            const monthSelect = document.getElementById("filterMonthSelect");
+                            monthSelect.innerHTML = '<option value="">Todos os meses</option>';
+                            
+                            if (data.filter_options && data.filter_options.months && data.filter_options.months.length > 0) {
+                                console.log("Opções de meses disponíveis:", data.filter_options.months);
+                                data.filter_options.months.forEach(month => {
+                                    const option = document.createElement("option");
+                                    option.value = month;
+                                    
+                                    // Formata o mês para exibição (MM/YYYY -> Mês/YYYY)
+                                    const monthNames = ["Janeiro", "Fevereiro", "Março", "Abril", "Maio", "Junho", 
+                                                       "Julho", "Agosto", "Setembro", "Outubro", "Novembro", "Dezembro"];
+                                    const monthParts = month.split('/');
+                                    if (monthParts.length === 2) {
+                                        const monthIndex = parseInt(monthParts[0]) - 1;
+                                        if (monthIndex >= 0 && monthIndex < 12) {
+                                            const monthName = monthNames[monthIndex];
+                                            option.textContent = `${monthName}/${monthParts[1]}`;
+                                        } else {
+                                            option.textContent = month;
+                                        }
+                                    } else {
+                                        option.textContent = month;
+                                    }
+                                    
+                                    monthSelect.appendChild(option);
+                                });
+                            } else {
+                                console.log("Nenhuma opção de mês disponível");
+                            }
+                        }
+                        
+                        if (data.history && data.history.length > 0) {
+                            // Agrupa os registros por data
+                            const groupedHistory = {};
+                            data.history.forEach(record => {
+                                const date = record.date;
+                                if (!groupedHistory[date]) {
+                                    groupedHistory[date] = [];
+                                }
+                                groupedHistory[date].push(record);
+                            });
+                            
+                            // Cria os elementos HTML para cada grupo de registros
+                            const historyHtml = Object.entries(groupedHistory)
+                                .map(([date, records]) => `
+                                    <div class="attendance-group">
+                                        <div class="attendance-date-header">
+                                            <i class="fas fa-calendar"></i>
+                                            ${date}
+                                        </div>
+                                        ${records.map(record => `
+                                            <div class="attendance-item">
+                                                <div class="attendance-time">
+                                                    <i class="fas fa-clock"></i>
+                                                    ${record.timestamp.split(' ')[1]}
+                                                </div>
+                                                <div class="attendance-details">
+                                                    <div class="attendance-lab">
+                                                        <i class="fas fa-flask"></i>
+                                                        ${record.class}
+                                                    </div>
+                                                    <div class="attendance-source">
+                                                        <i class="fas ${record.source.includes('Tempo Real') ? 'fa-video' : 'fa-keyboard'}"></i>
+                                                        ${record.source}
+                                                    </div>
+                                                </div>
+                                            </div>
+                                        `).join('')}
+                                    </div>
+                                `).join('');
+                            
+                            historyContent.innerHTML = historyHtml;
+                        } else {
+                            // Exibe mensagem de que não há registros
+                            historyContent.innerHTML = `
+                                <div class="empty-state">
+                                    <i class="fas fa-calendar-times"></i>
+                                    <p>Nenhum registro de presença encontrado com os filtros selecionados.</p>
+                                </div>
+                            `;
+                        }
+                    } else {
+                        document.getElementById("historyContent").innerHTML = `
+                            <div class="empty-state">
+                                <i class="fas fa-exclamation-triangle"></i>
+                                <p>Erro ao carregar o histórico: ${data.message || 'Erro desconhecido'}</p>
+                            </div>
+                        `;
+                    }
+                })
+                .catch(error => {
+                    console.error("Erro:", error);
+                    document.getElementById("historyContent").innerHTML = `
+                        <div class="empty-state">
+                            <i class="fas fa-exclamation-circle"></i>
+                            <p>Erro ao processar a solicitação.</p>
+                        </div>
+                    `;
+                });
+        }
+
+        function closeHistoryModal() {
+            document.getElementById("historyModal").style.display = "none";
+            currentStudentId = null;
+        }
+        
+        // Evento do botão Aplicar Filtros
+        document.getElementById("applyFiltersBtn").addEventListener("click", function() {
+            if (!currentStudentId) return;
+            
+            const dateFilter = document.getElementById("filterDateSelect").value;
+            const monthFilter = document.getElementById("filterMonthSelect").value;
+            
+            // Desabilita o outro filtro se um estiver ativo
+            if (dateFilter) {
+                document.getElementById("filterMonthSelect").value = "";
+                fetchAttendanceHistory(currentStudentId, dateFilter, null);
+            } else if (monthFilter) {
+                fetchAttendanceHistory(currentStudentId, null, monthFilter);
+            } else {
+                fetchAttendanceHistory(currentStudentId);
+            }
+        });
+        
+        // Evento do botão Limpar Filtros
+        document.getElementById("clearFiltersBtn").addEventListener("click", function() {
+            if (!currentStudentId) return;
+            
+            document.getElementById("filterDateSelect").value = "";
+            document.getElementById("filterMonthSelect").value = "";
+            
+            fetchAttendanceHistory(currentStudentId);
+        });
+        
+        // Eventos de mudança dos seletores de filtro (para melhor UX)
+        document.getElementById("filterDateSelect").addEventListener("change", function() {
+            if (this.value && currentStudentId) {
+                document.getElementById("filterMonthSelect").value = "";
+                document.getElementById("applyFiltersBtn").click();
+            }
+        });
+        
+        document.getElementById("filterMonthSelect").addEventListener("change", function() {
+            if (this.value && currentStudentId) {
+                document.getElementById("filterDateSelect").value = "";
+                document.getElementById("applyFiltersBtn").click();
+            }
+        });
+
+        // Função para fechar modal ao clicar fora
+        function closeModalOnOutsideClick(modalId) {
+            const modal = document.getElementById(modalId);
+            modal.addEventListener('click', function(e) {
+                if (e.target === modal) {
+                    if (modalId === 'editModal') {
+                        closeEditModal();
+                    } else if (modalId === 'historyModal') {
+                        closeHistoryModal();
+                    } else if (modalId === 'deleteModal') {
+                        closeDeleteModal();
+                    }
+                }
+            });
+        }
+
+        // Adiciona o evento de clique fora para todos os modais
+        document.addEventListener('DOMContentLoaded', function() {
+            closeModalOnOutsideClick('editModal');
+            closeModalOnOutsideClick('historyModal');
+            closeModalOnOutsideClick('deleteModal');
+        });
+
+        // Atualiza a função de abrir modal de edição
+        function openEditModal(studentId, name, email, type) {
+            studentToEdit = studentId;
+            
+            // Preenche o formulário
+            document.getElementById("editStudentId").value = studentId;
+            document.getElementById("editName").value = name;
+            document.getElementById("editEmail").value = email;
+            document.getElementById("editType").value = type;
+            
+            // Carrega a imagem do usuário - usando a rota check_image para gerar URL assinada
+            const userImage = document.getElementById("userImage");
+            userImage.src = '/static/recognized/recognized.png'; // Imagem padrão enquanto carrega
+            
+            // Faz uma requisição para obter a URL assinada da imagem
+            fetch(`/check_image/${studentId}`)
+                .then(response => response.json())
+                .then(data => {
+                    if (data.success && data.image_url) {
+                        userImage.src = data.image_url;
+                        console.log("Imagem carregada com URL assinada:", data.image_url);
+                    } else {
+                        console.warn("Não foi possível obter a URL da imagem, usando imagem padrão.");
+                    }
+                })
+                .catch(error => {
+                    console.error("Erro ao buscar URL da imagem:", error);
+                });
+            
+            // Exibe o modal
+            document.getElementById("editModal").style.display = "flex";
+        }
+
+        // Atualiza a função de abrir modal de histórico
+        function openHistoryModal(studentId, name) {
+            document.getElementById("historyStudentName").textContent = `Histórico de ${name}`;
+            
+            // Exibe um indicador de carregamento
+            document.getElementById("historyContent").innerHTML = `
+                <div class="empty-state">
+                    <i class="fas fa-spinner fa-spin"></i>
+                    <p>Carregando histórico...</p>
+                </div>
+            `;
+            
+            // Exibe o modal
+            document.getElementById("historyModal").style.display = "flex";
+            
+            // Limpa os filtros
+            document.getElementById("filterDateSelect").innerHTML = '<option value="">Todas as datas</option>';
+            document.getElementById("filterMonthSelect").innerHTML = '<option value="">Todos os meses</option>';
+            
+            // Armazena o ID do aluno para filtros futuros
+            currentStudentId = studentId;
+            
+            // Busca o histórico de presenças sem filtros
+            fetchAttendanceHistory(studentId);
+        }
+
+        // Atualiza o HTML dos botões de ação na tabela
+        document.querySelectorAll('.actions-cell .action-btn.small').forEach(btn => {
+            const icon = btn.querySelector('i');
+            const text = btn.textContent.trim();
+            btn.innerHTML = `<i class="${icon.className}"></i>`;
+            btn.title = text;
+        });
+    </script>
+</body>
+</html>

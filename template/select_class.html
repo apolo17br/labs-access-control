@@ -1,0 +1,543 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Registro de Presença | LIA Attendance</title>
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
+    <!-- Inicialização de variáveis de template -->
+    <script>
+        // Variáveis que serão preenchidas pelo backend
+        var recognitionComplete = {% if recognition_complete %}true{% else %}false{% endif %};
+        var recognizedUserName = {% if user_name %}"{{ user_name }}"{% else %}""{% endif %};
+        var recognizedImageUrl = {% if image_url %}"{{ image_url }}"{% else %}""{% endif %};
+    </script>
+    <style>
+        :root {
+            --color-primary: #3498db;
+            --color-primary-dark: #2980b9;
+            --color-secondary: #95a5a6;
+            --color-secondary-dark: #7f8c8d;
+            --color-success: #2ecc71;
+            --color-warning: #f39c12;
+            --color-danger: #e74c3c;
+            --color-light: #f5f7fa;
+            --color-dark: #2c3e50;
+            --shadow: 0 4px 6px rgba(0,0,0,0.1);
+            --transition: all 0.3s ease;
+        }
+
+        * {
+            margin: 0;
+            padding: 0;
+            box-sizing: border-box;
+            font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+        }
+
+        body {
+            background: linear-gradient(135deg, #f5f7fa 0%, #c3cfe2 100%);
+            min-height: 100vh;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            padding: 2rem;
+        }
+
+        .container {
+            background: white;
+            padding: 2rem;
+            border-radius: 15px;
+            box-shadow: var(--shadow);
+            width: 100%;
+            max-width: 600px;
+            transition: var(--transition);
+        }
+
+        h1, h2, h3 {
+            color: var(--color-dark);
+            margin-bottom: 1.5rem;
+            text-align: center;
+        }
+
+        h1 {
+            font-size: 1.8rem;
+        }
+
+        h2 {
+            font-size: 1.5rem;
+            margin-top: 1.5rem;
+        }
+
+        h3 {
+            font-size: 1.3rem;
+            margin-top: 1rem;
+        }
+
+        select {
+            width: 100%;
+            padding: 0.8rem;
+            border: 1px solid #ddd;
+            border-radius: 8px;
+            font-size: 1rem;
+            margin-bottom: 1.5rem;
+            transition: var(--transition);
+            background-color: white;
+        }
+
+        select:focus {
+            outline: none;
+            border-color: var(--color-primary);
+            box-shadow: 0 0 0 2px rgba(52, 152, 219, 0.2);
+        }
+
+        .btn {
+            display: block;
+            width: 100%;
+            padding: 1rem;
+            border: none;
+            border-radius: 8px;
+            font-size: 1rem;
+            font-weight: 500;
+            cursor: pointer;
+            transition: var(--transition);
+            text-align: center;
+            text-decoration: none;
+            margin-bottom: 1rem;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            gap: 0.5rem;
+        }
+
+        .btn-primary {
+            background: var(--color-primary);
+            color: white;
+        }
+
+        .btn-primary:hover {
+            background: var(--color-primary-dark);
+            transform: translateY(-2px);
+            box-shadow: 0 6px 12px rgba(0,0,0,0.1);
+        }
+
+        .btn-secondary {
+            background: var(--color-secondary);
+            color: white;
+        }
+
+        .btn-secondary:hover {
+            background: var(--color-secondary-dark);
+            transform: translateY(-2px);
+            box-shadow: 0 6px 12px rgba(0,0,0,0.1);
+        }
+
+        .btn-success {
+            background: var(--color-success);
+            color: white;
+        }
+
+        .btn-success:hover {
+            background-color: #27ae60;
+            transform: translateY(-2px);
+            box-shadow: 0 6px 12px rgba(0,0,0,0.1);
+        }
+
+        .btn:active {
+            transform: translateY(0);
+        }
+
+        .btn-icon {
+            margin-right: 0.5rem;
+        }
+
+        .recognition-status {
+            display: none;
+            padding: 1.5rem;
+            border-radius: 8px;
+            margin-top: 1.5rem;
+            margin-bottom: 1.5rem;
+            text-align: center;
+            transition: var(--transition);
+            animation: fadeIn 0.5s ease;
+        }
+
+        .recognition-success {
+            background-color: rgba(46, 204, 113, 0.1);
+            border: 1px solid var(--color-success);
+            color: var(--color-dark);
+        }
+
+        .recognition-warning {
+            background-color: rgba(243, 156, 18, 0.1);
+            border: 1px solid var(--color-warning);
+            color: var(--color-warning);
+        }
+
+        .recognition-error {
+            background-color: rgba(231, 76, 60, 0.1);
+            border: 1px solid var(--color-danger);
+            color: var(--color-danger);
+        }
+
+        .recognition-image {
+            width: 100%;
+            max-width: 180px;
+            height: auto;
+            border-radius: 50%;
+            margin: 1rem auto;
+            display: block;
+            border: 3px solid var(--color-primary);
+            object-fit: cover;
+            aspect-ratio: 1/1;
+            background-color: #f1f2f3;
+        }
+
+        .user-info {
+            text-align: center;
+            margin-bottom: 1.5rem;
+        }
+
+        .user-name {
+            font-size: 1.5rem;
+            font-weight: bold;
+            margin-bottom: 0.5rem;
+            color: var(--color-dark);
+        }
+
+        .user-details {
+            font-size: 1rem;
+            color: #555;
+        }
+
+        .loading-container {
+            display: none;
+            text-align: center;
+            margin: 2rem 0;
+            animation: fadeIn 0.5s ease;
+        }
+
+        .loading-container.active {
+            display: block;
+        }
+
+        .spinner {
+            display: inline-block;
+            position: relative;
+            width: 80px;
+            height: 80px;
+        }
+
+        .spinner div {
+            position: absolute;
+            border: 4px solid var(--color-primary);
+            opacity: 1;
+            border-radius: 50%;
+            animation: lds-ripple 1s cubic-bezier(0, 0.2, 0.8, 1) infinite;
+        }
+
+        .spinner div:nth-child(2) {
+            animation-delay: -0.5s;
+        }
+
+        @keyframes lds-ripple {
+            0% {
+                top: 36px;
+                left: 36px;
+                width: 0;
+                height: 0;
+                opacity: 1;
+            }
+            100% {
+                top: 0px;
+                left: 0px;
+                width: 72px;
+                height: 72px;
+                opacity: 0;
+            }
+        }
+
+        @keyframes fadeIn {
+            0% { opacity: 0; transform: translateY(20px); }
+            100% { opacity: 1; transform: translateY(0); }
+        }
+
+        .loading-text {
+            margin-top: 1rem;
+            color: var(--color-dark);
+            font-size: 1.1rem;
+        }
+
+        .step-indicator {
+            display: flex;
+            justify-content: center;
+            margin-bottom: 2rem;
+        }
+
+        .step {
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            flex: 1;
+            position: relative;
+            z-index: 1;
+        }
+
+        .step::before {
+            content: '';
+            position: absolute;
+            top: 15px;
+            left: -50%;
+            width: 100%;
+            height: 2px;
+            background-color: var(--color-secondary);
+            z-index: -1;
+        }
+
+        .step:first-child::before {
+            display: none;
+        }
+
+        .step-icon {
+            width: 30px;
+            height: 30px;
+            border-radius: 50%;
+            background-color: var(--color-secondary);
+            color: white;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            margin-bottom: 0.5rem;
+            transition: var(--transition);
+        }
+
+        .step.active .step-icon {
+            background-color: var(--color-primary);
+            transform: scale(1.2);
+        }
+
+        .step-text {
+            font-size: 0.8rem;
+            color: var(--color-dark);
+            text-align: center;
+        }
+
+        .step.active .step-text {
+            color: var(--color-primary);
+            font-weight: bold;
+        }
+        
+        .form-section {
+            display: block;
+            margin-bottom: 1.5rem;
+        }
+        
+        .form-section.hidden {
+            display: none;
+        }
+
+        @media (max-width: 768px) {
+            .container {
+                padding: 1.5rem;
+            }
+
+            h1 {
+                font-size: 1.5rem;
+            }
+
+            .step-indicator {
+                display: none;
+            }
+        }
+    </style>
+</head>
+<body>
+    <div class="container">
+        <div class="step-indicator">
+            <div class="step {% if not recognition_complete %}active{% endif %}" id="step-recognition">
+                <div class="step-icon">1</div>
+                <div class="step-text">Reconhecimento</div>
+            </div>
+            <div class="step {% if recognition_complete %}active{% endif %}" id="step-selection">
+                <div class="step-icon">2</div>
+                <div class="step-text">Laboratório</div>
+            </div>
+            <div class="step" id="step-confirmation">
+                <div class="step-icon">3</div>
+                <div class="step-text">Confirmação</div>
+            </div>
+        </div>
+
+        <h1>Registro de Presença</h1>
+        
+        <!-- Seção 1: Reconhecimento Facial -->
+        <div id="recognition-section" class="form-section {% if recognition_complete %}hidden{% endif %}">
+            <p style="text-align: center; margin-bottom: 1rem;">
+                Iniciando o reconhecimento facial. Por favor, olhe para a câmera.
+            </p>
+            <div class="loading-container active" id="recognitionLoading">
+                <div class="spinner"><div></div><div></div></div>
+                <p class="loading-text">Processando reconhecimento facial...</p>
+            </div>
+            
+            <div style="text-align: center; margin-top: 2rem;">
+                <a href="/recognize" class="btn btn-secondary">
+                    <i class="fas fa-redo btn-icon"></i> Tentar Novamente
+                </a>
+            </div>
+        </div>
+        
+        <!-- Seção 2: Seleção de Laboratório -->
+        <div id="selection-section" class="form-section {% if not recognition_complete %}hidden{% endif %}">
+            <!-- Resultado do reconhecimento - Sucesso -->
+            <div class="recognition-status recognition-success" id="recognitionSuccess" {% if recognition_complete and user_name %}style="display: block;"{% endif %}>
+                <h3><i class="fas fa-check-circle"></i> Rosto reconhecido</h3>
+                {% if image_url %}
+                <img src="{{ image_url }}" alt="Imagem do usuário reconhecido" class="recognition-image" id="userImage" 
+                     onerror="this.onerror=null; this.src='/static/recognized/recognized.png'; console.log('Erro ao carregar imagem do usuário, usando imagem padrão');">
+                {% endif %}
+                <div class="user-info">
+                    <div class="user-name" id="userName">{{ user_name|default('Nome do Usuário') }}</div>
+                </div>
+            </div>
+
+            <!-- Resultado do reconhecimento - Rosto encontrado mas não reconhecido -->
+            <div class="recognition-status recognition-warning" id="recognitionWarning" {% if recognition_complete and not user_name and detection and "No match found" in detection %}style="display: block;"{% endif %}>
+                <h3><i class="fas fa-exclamation-triangle"></i> Usuário não cadastrado</h3>
+                <p>Foi detectado um rosto, mas não encontramos correspondência no banco de dados.</p>
+                <p>Por favor, verifique se você já está cadastrado no sistema.</p>
+                
+                <div style="margin-top: 1rem;">
+                    <a href="/recognize" class="btn btn-primary">
+                        <i class="fas fa-redo btn-icon"></i> Tentar Novamente
+                    </a>
+                    <a href="/add_info" class="btn btn-secondary" style="margin-top: 0.5rem;">
+                        <i class="fas fa-user-plus btn-icon"></i> Cadastrar-se
+                    </a>
+                </div>
+                
+                <div style="margin-top: 1rem; display: none;">
+                    <a href="/" class="btn btn-secondary">
+                        <i class="fas fa-home btn-icon"></i> Voltar ao Início
+                    </a>
+                </div>
+                
+                {% if image_url %}
+                <img src="{{ image_url }}" alt="Imagem capturada" class="recognition-image" style="margin-top: 1.5rem;">
+                {% endif %}
+            </div>
+
+            <!-- Resultado do reconhecimento - Nenhum rosto detectado -->
+            <div class="recognition-status recognition-error" id="recognitionError" {% if recognition_complete and not user_name and detection and "No face detected" in detection %}style="display: block;"{% endif %}>
+                <h3><i class="fas fa-times-circle"></i> Não foi possível reconhecer</h3>
+                <p>Não detectamos nenhum rosto na imagem.</p>
+                <p>Por favor, verifique se você está bem posicionado para a câmera e tente novamente.</p>
+                
+                <div style="margin-top: 1rem;">
+                    <a href="/recognize" class="btn btn-primary">
+                        <i class="fas fa-redo btn-icon"></i> Tentar Novamente
+                    </a>
+                </div>
+            </div>
+            
+            {% if recognition_complete and user_name %}
+        <form action="/select_class" method="post" id="classForm">
+                <h3>Selecione o laboratório para prosseguir</h3>
+                <select name="classes" required id="classSelect">
+                <option value="">Selecione</option>
+                <option value="CS">Introdução à Ciência da Computação</option>
+                <option value="LIA">Laboratório de Inteligência Aplicada</option>
+                <option value="LEDS">Laboratório de Sistemas Embarcados e Distribuídos</option>
+                <option value="DS">Ciência de Dados</option>
+            </select>
+
+                <button type="submit" class="btn btn-success" id="confirmButton">
+                    <i class="fas fa-check-circle btn-icon"></i> Confirmar presença
+                </button>
+        </form>
+            {% endif %}
+            
+            <div style="text-align: center; margin-top: 1rem;">
+                <a href="/" class="btn btn-secondary">
+                    <i class="fas fa-arrow-left btn-icon"></i> Voltar ao Início
+                </a>
+            </div>
+        </div>
+
+        <!-- Loading state para submissão do formulário -->
+        <div class="loading-container" id="formLoading">
+            <div class="spinner"><div></div><div></div></div>
+            <p class="loading-text" id="loadingText">Registrando presença...</p>
+        </div>
+    </div>
+
+    <script>
+        // Quando a página carrega, verifica se precisamos iniciar o reconhecimento
+        document.addEventListener('DOMContentLoaded', function() {
+            console.log("DOM carregado, inicializando página de seleção");
+            const urlParams = new URLSearchParams(window.location.search);
+            const reconStatus = urlParams.get('reconStatus');
+            console.log("Status de reconhecimento:", reconStatus);
+            
+            // Se não estamos retornando de um reconhecimento, inicia o processo automaticamente
+            if (!reconStatus) {
+                console.log("Sem status de reconhecimento, redirecionando em 2 segundos");
+                // Espera 2 segundos e redireciona para o reconhecimento
+                setTimeout(function() {
+                    window.location.href = '/recognize';
+                }, 2000);
+            } else if (reconStatus === 'completed') {
+                console.log("Reconhecimento completado, preparando formulário");
+                // Após reconhecimento, recupera o laboratório selecionado anteriormente (se existir)
+                const selectedClass = localStorage.getItem('selectedLabClass');
+                console.log("Laboratório salvo anteriormente:", selectedClass);
+                if (selectedClass && document.getElementById('classSelect')) {
+                    document.getElementById('classSelect').value = selectedClass;
+                    console.log("Laboratório restaurado no select");
+                }
+            }
+        });
+
+        // Manipulação do formulário de seleção de laboratório
+        if (document.getElementById('classForm')) {
+            console.log("Formulário encontrado, configurando listener");
+            document.getElementById('classForm').addEventListener('submit', function(e) {
+                console.log("Evento de submissão capturado");
+                const selectedClass = document.querySelector('select[name="classes"]').value;
+                console.log("Laboratório selecionado:", selectedClass);
+                
+                if (!selectedClass) {
+                    console.log("Nenhum laboratório selecionado, impedindo submissão");
+                    e.preventDefault();
+                    alert('Por favor, selecione um laboratório');
+                    return false;
+                }
+                
+                // Mostra o indicador de carregamento e atualiza o progresso visual
+                console.log("Atualizando interface para mostrar carregamento");
+                hideAllStatusWindows();
+                document.getElementById('selection-section').classList.add('hidden');
+                document.getElementById('formLoading').classList.add('active');
+                document.getElementById('step-confirmation').classList.add('active');
+                
+                // Salva a classe para uso futuro
+                localStorage.setItem('selectedLabClass', selectedClass);
+                console.log("Laboratório salvo no localStorage");
+                
+                // Permite a submissão normal do formulário
+                console.log("Submissão do formulário permitida, enviando dados ao servidor");
+                return true;
+            });
+        } else {
+            console.log("ERRO: Formulário de seleção de laboratório não encontrado no DOM");
+        }
+
+        // Esconde todas as janelas de status
+        function hideAllStatusWindows() {
+            const statusWindows = document.querySelectorAll('.recognition-status');
+            statusWindows.forEach(window => {
+                window.style.display = 'none';
+            });
+        }
+    </script>
+</body>
+</html>

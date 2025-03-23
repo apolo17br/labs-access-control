@@ -1,0 +1,1105 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Diagnóstico de Armazenamento | LIA Attendance</title>
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
+    <style>
+        :root {
+            --color-primary: #3498db;
+            --color-primary-dark: #2980b9;
+            --color-secondary: #95a5a6;
+            --color-secondary-dark: #7f8c8d;
+            --color-success: #2ecc71;
+            --color-warning: #f39c12;
+            --color-danger: #e74c3c;
+            --color-light: #f5f7fa;
+            --color-dark: #2c3e50;
+            --shadow: 0 4px 6px rgba(0,0,0,0.1);
+            --transition: all 0.3s ease;
+        }
+
+        * {
+            margin: 0;
+            padding: 0;
+            box-sizing: border-box;
+            font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+        }
+
+        body {
+            background: linear-gradient(135deg, #f5f7fa 0%, #c3cfe2 100%);
+            min-height: 100vh;
+            padding: 2rem;
+        }
+
+        .container {
+            background: white;
+            padding: 2rem;
+            border-radius: 15px;
+            box-shadow: var(--shadow);
+            width: 100%;
+            max-width: 1200px;
+            margin: 0 auto;
+            transition: var(--transition);
+        }
+
+        h1, h2, h3 {
+            color: var(--color-dark);
+            margin-bottom: 1.5rem;
+        }
+
+        h1 {
+            font-size: 1.8rem;
+            text-align: center;
+        }
+
+        h2 {
+            font-size: 1.5rem;
+            margin-top: 1.5rem;
+            border-bottom: 1px solid #eee;
+            padding-bottom: 0.5rem;
+        }
+
+        h3 {
+            font-size: 1.3rem;
+            margin-top: 1rem;
+        }
+
+        .status-card {
+            background-color: var(--color-light);
+            border-radius: 8px;
+            padding: 1.5rem;
+            margin-bottom: 1.5rem;
+            display: flex;
+            align-items: center;
+        }
+
+        .status-icon {
+            font-size: 2rem;
+            margin-right: 1rem;
+        }
+
+        .status-icon.success {
+            color: var(--color-success);
+        }
+
+        .status-icon.warning {
+            color: var(--color-warning);
+        }
+
+        .status-icon.error {
+            color: var(--color-danger);
+        }
+
+        .status-content {
+            flex: 1;
+        }
+
+        .status-title {
+            font-size: 1.2rem;
+            font-weight: bold;
+            margin-bottom: 0.5rem;
+        }
+
+        .status-details {
+            color: #666;
+        }
+
+        .btn {
+            display: inline-block;
+            padding: 0.6rem 1.2rem;
+            border: none;
+            border-radius: 8px;
+            font-size: 1rem;
+            font-weight: 500;
+            cursor: pointer;
+            transition: var(--transition);
+            text-align: center;
+            text-decoration: none;
+            margin-right: 0.5rem;
+            margin-bottom: 0.5rem;
+        }
+
+        .btn-primary {
+            background: var(--color-primary);
+            color: white;
+        }
+
+        .btn-primary:hover {
+            background: var(--color-primary-dark);
+        }
+
+        .btn-secondary {
+            background: var(--color-secondary);
+            color: white;
+        }
+
+        .btn-secondary:hover {
+            background: var(--color-secondary-dark);
+        }
+
+        .btn-success {
+            background: var(--color-success);
+            color: white;
+        }
+
+        .btn-success:hover {
+            background: var(--color-success);
+            filter: brightness(90%);
+        }
+
+        .loading {
+            text-align: center;
+            margin: 2rem 0;
+        }
+
+        .spinner {
+            display: inline-block;
+            width: 40px;
+            height: 40px;
+            border: 4px solid rgba(0, 0, 0, 0.1);
+            border-radius: 50%;
+            border-top-color: var(--color-primary);
+            animation: spin 1s ease-in-out infinite;
+        }
+
+        @keyframes spin {
+            to { transform: rotate(360deg); }
+        }
+
+        .filter-bar {
+            display: flex;
+            gap: 1rem;
+            margin-bottom: 1.5rem;
+            flex-wrap: wrap;
+        }
+
+        .filter-item {
+            flex-grow: 1;
+        }
+
+        .filter-item label {
+            display: block;
+            margin-bottom: 0.5rem;
+            font-weight: 500;
+        }
+
+        .filter-item select, 
+        .filter-item input {
+            width: 100%;
+            padding: 0.6rem;
+            border: 1px solid #ddd;
+            border-radius: 8px;
+            font-size: 1rem;
+        }
+
+        table {
+            width: 100%;
+            border-collapse: collapse;
+            margin-bottom: 1.5rem;
+            background-color: white;
+        }
+
+        th, td {
+            padding: 0.8rem;
+            text-align: left;
+            border-bottom: 1px solid #eee;
+        }
+
+        th {
+            background-color: #f8f9fa;
+            font-weight: 500;
+        }
+
+        tr:hover {
+            background-color: #f8f9fa;
+        }
+
+        .file-preview {
+            width: 60px;
+            height: 60px;
+            object-fit: cover;
+            border-radius: 4px;
+            cursor: pointer;
+        }
+
+        .preview-modal {
+            display: none;
+            position: fixed;
+            z-index: 1000;
+            left: 0;
+            top: 0;
+            width: 100%;
+            height: 100%;
+            background-color: rgba(0, 0, 0, 0.8);
+            justify-content: center;
+            align-items: center;
+            opacity: 0;
+            transition: opacity 0.3s ease;
+        }
+
+        .preview-modal.active {
+            opacity: 1;
+        }
+
+        .preview-content {
+            max-width: 90%;
+            max-height: 90%;
+            transform: scale(0.9);
+            transition: transform 0.3s ease;
+            position: relative;
+        }
+
+        .preview-modal.active .preview-content {
+            transform: scale(1);
+        }
+
+        .preview-content img {
+            max-width: 100%;
+            max-height: 90vh;
+            border-radius: 8px;
+            box-shadow: 0 4px 20px rgba(0, 0, 0, 0.3);
+        }
+
+        .preview-close {
+            position: absolute;
+            top: 20px;
+            right: 30px;
+            color: white;
+            font-size: 2rem;
+            cursor: pointer;
+            opacity: 0.7;
+            transition: opacity 0.2s ease;
+        }
+
+        .preview-close:hover {
+            opacity: 1;
+        }
+
+        .file-size {
+            white-space: nowrap;
+        }
+
+        .pill {
+            display: inline-block;
+            padding: 0.3rem 0.8rem;
+            border-radius: 20px;
+            font-size: 0.8rem;
+            margin-right: 0.5rem;
+            margin-bottom: 0.5rem;
+        }
+
+        .pill-image {
+            background-color: rgba(52, 152, 219, 0.15);
+            color: var(--color-primary);
+            border: 1px solid rgba(52, 152, 219, 0.3);
+        }
+
+        .pill-doc {
+            background-color: rgba(46, 204, 113, 0.15);
+            color: var(--color-success);
+            border: 1px solid rgba(46, 204, 113, 0.3);
+        }
+
+        .pill-other {
+            background-color: rgba(149, 165, 166, 0.15);
+            color: var(--color-secondary-dark);
+            border: 1px solid rgba(149, 165, 166, 0.3);
+        }
+
+        .action-buttons {
+            display: flex;
+            gap: 0.5rem;
+        }
+
+        .img-icon {
+            font-size: 1.5rem;
+            color: var(--color-primary);
+        }
+
+        .folder-icon {
+            color: var(--color-primary);
+            margin-right: 0.5rem;
+        }
+
+        .no-data {
+            text-align: center;
+            padding: 2rem;
+            color: #666;
+        }
+
+        .directory-list {
+            display: flex;
+            flex-wrap: wrap;
+            gap: 0.5rem;
+            margin-bottom: 1.5rem;
+        }
+
+        .directory-item {
+            background-color: rgba(52, 152, 219, 0.1);
+            color: var(--color-primary);
+            padding: 0.5rem 1rem;
+            border-radius: 6px;
+            cursor: pointer;
+            transition: var(--transition);
+            display: flex;
+            align-items: center;
+            font-size: 0.9rem;
+        }
+
+        .directory-item:hover {
+            background-color: rgba(52, 152, 219, 0.2);
+        }
+
+        .directory-item i {
+            margin-right: 0.5rem;
+        }
+
+        .back-to-home {
+            margin-top: 1.5rem;
+            display: block;
+            text-align: center;
+        }
+
+        /* Novos estilos para breadcrumbs e navegação */
+        .breadcrumb {
+            display: flex;
+            flex-wrap: wrap;
+            align-items: center;
+            padding: 0.8rem 1rem;
+            margin-bottom: 1.5rem;
+            background-color: var(--color-light);
+            border-radius: 8px;
+            font-size: 0.9rem;
+        }
+
+        .breadcrumb-item {
+            display: flex;
+            align-items: center;
+        }
+
+        .breadcrumb-item:not(:last-child)::after {
+            content: "/";
+            margin: 0 0.5rem;
+            color: var(--color-secondary);
+        }
+
+        .breadcrumb-item a {
+            color: var(--color-primary);
+            text-decoration: none;
+            transition: var(--transition);
+        }
+
+        .breadcrumb-item a:hover {
+            color: var(--color-primary-dark);
+            text-decoration: underline;
+        }
+
+        .breadcrumb-item.active {
+            color: var(--color-secondary-dark);
+            font-weight: 500;
+        }
+
+        .folder-row {
+            background-color: rgba(52, 152, 219, 0.05);
+        }
+
+        .folder-row:hover {
+            background-color: rgba(52, 152, 219, 0.1);
+        }
+
+        .folder-name {
+            display: flex;
+            align-items: center;
+            cursor: pointer;
+            color: var(--color-primary);
+            font-weight: 500;
+        }
+
+        /* Animação de download */
+        @keyframes downloadAnimation {
+            0% { transform: translateY(0); }
+            50% { transform: translateY(3px); }
+            100% { transform: translateY(0); }
+        }
+
+        .btn-download {
+            background-color: var(--color-success);
+            color: white;
+        }
+
+        .btn-download:hover i {
+            animation: downloadAnimation 1s infinite;
+        }
+
+        .btn-download:hover {
+            background-color: #27ae60;
+        }
+
+        .btn-view {
+            background-color: #3498db;
+            color: white;
+        }
+
+        .btn-view:hover {
+            background-color: #2980b9;
+        }
+
+        .btn-view i {
+            transition: transform 0.2s ease;
+        }
+
+        .btn-view:hover i {
+            transform: scale(1.2);
+        }
+
+        .image-info {
+            position: absolute;
+            bottom: -40px;
+            left: 0;
+            right: 0;
+            text-align: center;
+            color: white;
+            font-size: 0.9rem;
+            opacity: 0.8;
+        }
+
+        .image-controls {
+            position: absolute;
+            bottom: 20px;
+            left: 0;
+            right: 0;
+            text-align: center;
+            color: rgba(255, 255, 255, 0.7);
+            font-size: 0.8rem;
+        }
+
+        .control-tip {
+            background-color: rgba(0, 0, 0, 0.5);
+            padding: 5px 10px;
+            border-radius: 4px;
+        }
+
+        @media (max-width: 768px) {
+            .container {
+                padding: 1.5rem;
+            }
+
+            h1 {
+                font-size: 1.5rem;
+            }
+
+            .filter-bar {
+                flex-direction: column;
+            }
+
+            table {
+                display: block;
+                overflow-x: auto;
+            }
+
+            .preview-content img {
+                max-width: 95vw;
+            }
+        }
+    </style>
+</head>
+<body>
+    <div class="container">
+        <h1>Diagnóstico de Armazenamento em Nuvem</h1>
+
+        <!-- Status da Conexão -->
+        <section>
+            <h2>Status da Conexão</h2>
+            <div class="status-card">
+                <div class="status-icon {{ 'success' if connection_status.connected else 'error' }}">
+                    <i class="{{ 'fas fa-check-circle' if connection_status.connected else 'fas fa-exclamation-circle' }}"></i>
+                </div>
+                <div class="status-content">
+                    <div class="status-title">
+                        {{ 'Conectado ao Google Cloud Storage' if connection_status.connected else 'Não conectado ao Google Cloud Storage' }}
+                    </div>
+                    <div class="status-details">
+                        {{ 'Bucket: ' + connection_status.bucket_name if connection_status.connected else 'Verifique suas credenciais e configurações.' }}
+                    </div>
+                </div>
+            </div>
+
+            <div class="action-buttons">
+                <button id="refreshButton" class="btn btn-primary">
+                    <i class="fas fa-sync-alt"></i> Atualizar Informações
+                </button>
+                <a href="/" class="btn btn-secondary">
+                    <i class="fas fa-home"></i> Voltar à Página Inicial
+                </a>
+            </div>
+        </section>
+
+        <!-- Arquivos na Nuvem -->
+        <section id="cloudFiles">
+            <h2>Arquivos Armazenados no Cloud Storage</h2>
+            
+            <!-- Navegação (Breadcrumbs) -->
+            <div class="breadcrumb">
+                <div class="breadcrumb-item">
+                    <a href="#" onclick="navigateToPath(''); return false;">
+                        <i class="fas fa-home"></i> Raiz
+                    </a>
+                </div>
+                <!-- Breadcrumbs dinâmicos serão adicionados via JavaScript -->
+                <div id="dynamicBreadcrumbs"></div>
+            </div>
+            
+            <!-- Filtros -->
+            <div class="filter-bar">
+                <div class="filter-item">
+                    <label for="extensionFilter">Extensão:</label>
+                    <select id="extensionFilter">
+                        <option value="">Todas as extensões</option>
+                        <option value=".png">.png</option>
+                        <option value=".jpg">.jpg</option>
+                        <option value=".jpeg">.jpeg</option>
+                        <option value=".gif">.gif</option>
+                    </select>
+                </div>
+                <div class="filter-item">
+                    <label for="searchFilter">Buscar:</label>
+                    <input type="text" id="searchFilter" placeholder="Nome do arquivo...">
+                </div>
+                <div class="filter-item" style="align-self: flex-end;">
+                    <button id="applyFilterButton" class="btn btn-primary">
+                        <i class="fas fa-filter"></i> Aplicar Filtros
+                    </button>
+                </div>
+            </div>
+
+            <!-- Tabela de Arquivos e Pastas -->
+            <div id="filesTableContainer">
+                <div class="loading">
+                    <div class="spinner"></div>
+                    <p>Carregando arquivos e pastas...</p>
+                </div>
+                <table id="filesTable" style="display: none;">
+                    <thead>
+                        <tr>
+                            <th style="width: 80px;">Prévia</th>
+                            <th>Nome</th>
+                            <th>Tipo</th>
+                            <th>Tamanho</th>
+                            <th>Última Atualização</th>
+                            <th>Ações</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        <!-- Será preenchido via JavaScript -->
+                    </tbody>
+                </table>
+                <div id="noFilesMessage" class="no-data" style="display: none;">
+                    <i class="fas fa-exclamation-circle" style="font-size: 2rem; color: var(--color-warning); margin-bottom: 1rem;"></i>
+                    <p>Nenhum arquivo encontrado com os filtros atuais.</p>
+                </div>
+            </div>
+        </section>
+
+        <!-- Modal de prévia -->
+        <div id="previewModal" class="preview-modal">
+            <span class="preview-close">&times;</span>
+            <div class="preview-content">
+                <img id="previewImage" src="" alt="Prévia da imagem">
+                <div class="image-info">
+                    <p id="previewImageName"></p>
+                    <p id="previewImageSize"></p>
+                </div>
+            </div>
+            <div class="image-controls">
+                <span class="control-tip">ESC para fechar | Clique fora para fechar</span>
+            </div>
+        </div>
+
+        <!-- Link de volta -->
+        <div class="back-to-home">
+            <a href="/" class="btn btn-secondary">
+                <i class="fas fa-arrow-left"></i> Voltar ao Início
+            </a>
+        </div>
+    </div>
+
+    <script>
+        // Variáveis globais
+        let allFiles = [];
+        let allFolders = [];
+        let currentPath = '';
+        const modal = document.getElementById('previewModal');
+        const previewImage = document.getElementById('previewImage');
+        const closeBtn = document.querySelector('.preview-close');
+
+        // Evento de carregamento da página
+        document.addEventListener('DOMContentLoaded', function() {
+            loadCloudFiles();
+
+            // Configuração de eventos
+            document.getElementById('refreshButton').addEventListener('click', loadCloudFiles);
+            document.getElementById('applyFilterButton').addEventListener('click', applyFilters);
+            document.getElementById('searchFilter').addEventListener('keypress', function(e) {
+                if (e.key === 'Enter') applyFilters();
+            });
+
+            // Eventos para o modal de prévia
+            closeBtn.addEventListener('click', closeModal);
+            window.addEventListener('click', function(event) {
+                if (event.target === modal) closeModal();
+            });
+        });
+
+        // Carregar arquivos e pastas do Google Cloud Storage
+        function loadCloudFiles(path = '') {
+            showLoading(true);
+            currentPath = path;
+            
+            // Atualizar breadcrumbs
+            updateBreadcrumbs(path);
+            
+            // Construir URL com o parâmetro de caminho
+            const url = path ? `/api/cloud_files?path=${encodeURIComponent(path)}` : '/api/cloud_files';
+            
+            fetch(url)
+                .then(response => response.json())
+                .then(data => {
+                    showLoading(false);
+                    
+                    if (data.success) {
+                        allFiles = data.files || [];
+                        allFolders = data.folders || [];
+                        
+                        // Renderizar a tabela com arquivos e pastas
+                        renderFilesAndFolders();
+                    } else {
+                        showError(data.message);
+                    }
+                })
+                .catch(error => {
+                    showLoading(false);
+                    showError('Erro ao carregar arquivos: ' + error);
+                });
+        }
+
+        // Navegar para um caminho específico
+        function navigateToPath(path) {
+            loadCloudFiles(path);
+        }
+
+        // Atualizar os breadcrumbs com base no caminho atual
+        function updateBreadcrumbs(path) {
+            const breadcrumbContainer = document.getElementById('dynamicBreadcrumbs');
+            breadcrumbContainer.innerHTML = '';
+            
+            if (!path) return; // Estamos na raiz, não precisa adicionar breadcrumbs
+            
+            // Dividir o caminho em partes
+            const parts = path.split('/').filter(part => part.length > 0);
+            let currentPathParts = '';
+            
+            // Criar um breadcrumb para cada parte do caminho
+            parts.forEach((part, index) => {
+                currentPathParts += (index > 0 ? '/' : '') + part;
+                
+                // Se for a última parte, não torna clicável
+                if (index === parts.length - 1) {
+                    breadcrumbContainer.innerHTML += `
+                        <div class="breadcrumb-item active">
+                            ${part}
+                        </div>
+                    `;
+                } else {
+                    breadcrumbContainer.innerHTML += `
+                        <div class="breadcrumb-item">
+                            <a href="#" onclick="navigateToPath('${currentPathParts}'); return false;">
+                                ${part}
+                            </a>
+                        </div>
+                    `;
+                }
+            });
+        }
+
+        // Exibir/ocultar indicador de carregamento
+        function showLoading(show) {
+            const loadingElements = document.querySelectorAll('.loading');
+            const filesTable = document.getElementById('filesTable');
+            const noFilesMessage = document.getElementById('noFilesMessage');
+            
+            loadingElements.forEach(el => {
+                el.style.display = show ? 'block' : 'none';
+            });
+            
+            if (!show) {
+                filesTable.style.display = 'table';
+                noFilesMessage.style.display = 'none';
+            }
+        }
+
+        // Exibir mensagem de erro
+        function showError(message) {
+            const noFilesMessage = document.getElementById('noFilesMessage');
+            noFilesMessage.innerHTML = `
+                <i class="fas fa-exclamation-circle" style="font-size: 2rem; color: var(--color-danger); margin-bottom: 1rem;"></i>
+                <p>${message}</p>
+            `;
+            noFilesMessage.style.display = 'block';
+            
+            document.getElementById('filesTable').style.display = 'none';
+        }
+
+        // Formatar tamanho de arquivo
+        function formatFileSize(bytes) {
+            if (!bytes || bytes === 0) return '0 Bytes';
+            
+            const sizes = ['Bytes', 'KB', 'MB', 'GB', 'TB'];
+            const i = Math.floor(Math.log(bytes) / Math.log(1024));
+            
+            return parseFloat((bytes / Math.pow(1024, i)).toFixed(2)) + ' ' + sizes[i];
+        }
+
+        // Formatar data
+        function formatDate(dateString) {
+            if (!dateString) return 'N/A';
+            
+            const date = new Date(dateString);
+            return date.toLocaleString('pt-BR');
+        }
+
+        // Renderizar tabela de arquivos e pastas
+        function renderFilesAndFolders() {
+            const tableBody = document.querySelector('#filesTable tbody');
+            const noFilesMessage = document.getElementById('noFilesMessage');
+            
+            // Limpar conteúdo anterior
+            tableBody.innerHTML = '';
+            
+            // Verificar se há pastas ou arquivos para exibir
+            if ((allFolders && allFolders.length > 0) || (allFiles && allFiles.length > 0)) {
+                
+                // Adicionar pastas
+                if (allFolders && allFolders.length > 0) {
+                    allFolders.forEach(folder => {
+                        const folderPath = currentPath ? `${currentPath}/${folder}` : folder;
+                        
+                        tableBody.innerHTML += `
+                            <tr class="folder-row">
+                                <td>
+                                    <div class="img-icon">
+                                        <i class="fas fa-folder" style="color: #f9ca24;"></i>
+                                    </div>
+                                </td>
+                                <td onclick="navigateToPath('${folderPath}')" class="folder-name">
+                                    <i class="fas fa-folder folder-icon"></i> ${folder}
+                                </td>
+                                <td><span class="pill" style="background-color: #f9ca24; color: white;">Pasta</span></td>
+                                <td>-</td>
+                                <td>-</td>
+                                <td>
+                                    <div class="action-buttons">
+                                        <button class="btn btn-primary" onclick="navigateToPath('${folderPath}')">
+                                            <i class="fas fa-folder-open"></i> Abrir
+                                        </button>
+                                    </div>
+                                </td>
+                            </tr>
+                        `;
+                    });
+                }
+                
+                // Adicionar arquivos
+                if (allFiles && allFiles.length > 0) {
+                    // Aplicar filtros
+                    const extension = document.getElementById('extensionFilter').value;
+                    const search = document.getElementById('searchFilter').value.toLowerCase();
+                    
+                    const filteredFiles = allFiles.filter(file => {
+                        const matchExtension = !extension || file.name.endsWith(extension);
+                        const matchSearch = !search || file.name.toLowerCase().includes(search);
+                        
+                        return matchExtension && matchSearch;
+                    });
+                    
+                    if (filteredFiles.length > 0) {
+                        filteredFiles.forEach(file => {
+                            // Determinar o tipo de arquivo
+                            let fileType = 'Desconhecido';
+                            let typeClass = 'pill-other';
+                            let fileIcon = '<i class="fas fa-file"></i>';
+                            
+                            if (file.content_type) {
+                                if (file.content_type.startsWith('image/')) {
+                                    fileType = 'Imagem';
+                                    typeClass = 'pill-image';
+                                    fileIcon = '<i class="fas fa-image"></i>';
+                                } else if (file.content_type.includes('pdf')) {
+                                    fileType = 'PDF';
+                                    typeClass = 'pill-doc';
+                                    fileIcon = '<i class="fas fa-file-pdf"></i>';
+                                } else if (file.content_type.includes('text')) {
+                                    fileType = 'Texto';
+                                    typeClass = 'pill-doc';
+                                    fileIcon = '<i class="fas fa-file-alt"></i>';
+                                }
+                            }
+                            
+                            // Preparar preview
+                            let preview = `
+                                <div class="img-icon">
+                                    ${fileIcon}
+                                </div>
+                            `;
+                            
+                            if (file.is_image && file.url) {
+                                preview = `
+                                    <img src="${file.url}" alt="${file.name}" class="file-preview" 
+                                         data-full-url="${file.url}" onclick="openPreview('${file.url}', '${file.name}', '${formatFileSize(file.size)}')">
+                                `;
+                            }
+                            
+                            // Extrair apenas o nome do arquivo sem o caminho
+                            const fileName = file.name.split('/').pop();
+                            
+                            tableBody.innerHTML += `
+                                <tr>
+                                    <td>${preview}</td>
+                                    <td>${fileName}</td>
+                                    <td><span class="pill ${typeClass}">${fileType}</span></td>
+                                    <td class="file-size">${formatFileSize(file.size)}</td>
+                                    <td>${formatDate(file.updated)}</td>
+                                    <td>
+                                        <div class="action-buttons">
+                                            ${file.is_image && file.url ? 
+                                              `<a href="${file.url}" class="btn btn-primary" target="_blank" title="Abrir em nova aba">
+                                                  <i class="fas fa-external-link-alt"></i>
+                                               </a>
+                                               <button class="btn btn-primary btn-view" onclick="openPreview('${file.url}', '${file.name}', '${formatFileSize(file.size)}')" title="Visualizar imagem na interface">
+                                                  <i class="fas fa-eye"></i>
+                                               </button>` : ''}
+                                            <button class="btn btn-download" onclick="downloadFile('${file.name}')" title="Baixar arquivo">
+                                                <i class="fas fa-download"></i>
+                                            </button>
+                                            <button class="btn btn-secondary" onclick="testFile('${file.name}')" title="Testar acesso">
+                                                <i class="fas fa-vial"></i>
+                                            </button>
+                                        </div>
+                                    </td>
+                                </tr>
+                            `;
+                        });
+                    } else {
+                        // Se não houver arquivos após a filtragem
+                        if (allFolders.length === 0) {
+                            document.getElementById('filesTable').style.display = 'none';
+                            noFilesMessage.style.display = 'block';
+                            noFilesMessage.innerHTML = `
+                                <i class="fas fa-exclamation-circle" style="font-size: 2rem; color: var(--color-warning); margin-bottom: 1rem;"></i>
+                                <p>Nenhum arquivo encontrado com os filtros atuais.</p>
+                            `;
+                            return;
+                        }
+                    }
+                }
+                
+                document.getElementById('filesTable').style.display = 'table';
+                noFilesMessage.style.display = 'none';
+            } else {
+                // Se não houver nem pastas nem arquivos
+                document.getElementById('filesTable').style.display = 'none';
+                noFilesMessage.style.display = 'block';
+                noFilesMessage.innerHTML = `
+                    <i class="fas fa-folder-open" style="font-size: 2rem; color: var(--color-warning); margin-bottom: 1rem;"></i>
+                    <p>Esta pasta está vazia.</p>
+                `;
+            }
+        }
+
+        // Download de arquivo
+        function downloadFile(filePath) {
+            // Mostrar indicador de carregamento
+            const fileName = filePath.split('/').pop();
+            showFileLoading(fileName, true, "Preparando download...");
+            
+            // Fazer a requisição para o endpoint de download
+            fetch(`/api/download_file/${encodeURIComponent(filePath)}`)
+                .then(response => {
+                    if (!response.ok) {
+                        throw new Error(`Erro ao baixar arquivo (${response.status}): ${response.statusText}`);
+                    }
+                    return response.blob();
+                })
+                .then(blob => {
+                    // Criar um link temporário para download
+                    const url = window.URL.createObjectURL(blob);
+                    const a = document.createElement('a');
+                    a.style.display = 'none';
+                    a.href = url;
+                    a.download = fileName;
+                    document.body.appendChild(a);
+                    
+                    // Simular clique para iniciar o download
+                    a.click();
+                    
+                    // Limpar recursos
+                    window.URL.revokeObjectURL(url);
+                    document.body.removeChild(a);
+                    
+                    // Restaurar a UI
+                    showFileLoading(fileName, false);
+                    
+                    // Informar sucesso
+                    alert(`Download de "${fileName}" concluído com sucesso!`);
+                })
+                .catch(error => {
+                    console.error('Erro no download:', error);
+                    showFileLoading(fileName, false);
+                    alert(`Erro ao baixar o arquivo: ${error.message}`);
+                });
+        }
+
+        // Abrir prévia da imagem
+        function openPreview(url, fileName = null, fileSize = null) {
+            previewImage.src = url;
+            
+            // Atualizar informações da imagem
+            const nameElement = document.getElementById('previewImageName');
+            const sizeElement = document.getElementById('previewImageSize');
+            
+            // Extrair apenas o nome do arquivo sem o caminho, caso esteja presente
+            if (fileName) {
+                const displayName = fileName.split('/').pop();
+                nameElement.textContent = `Arquivo: ${displayName}`;
+            } else {
+                nameElement.textContent = '';
+            }
+            
+            if (fileSize) {
+                sizeElement.textContent = `Tamanho: ${fileSize}`;
+            } else {
+                sizeElement.textContent = '';
+            }
+            
+            modal.style.display = 'flex';
+            // Dar tempo para o modal aparecer antes de adicionar a classe active
+            setTimeout(() => {
+                modal.classList.add('active');
+            }, 10);
+            
+            // Focar no modal para permitir atalhos de teclado
+            modal.focus();
+        }
+
+        // Fechar modal de prévia
+        function closeModal() {
+            modal.classList.remove('active');
+            // Esperar a animação terminar antes de esconder o modal
+            setTimeout(() => {
+                modal.style.display = 'none';
+            }, 300);
+        }
+
+        // Adicionar evento de teclado para fechar o modal com ESC
+        document.addEventListener('keydown', function(e) {
+            if (e.key === 'Escape' && modal.style.display === 'flex') {
+                closeModal();
+            }
+        });
+
+        // Testar acesso a um arquivo
+        function testFile(fileName) {
+            // Extrair apenas o nome do arquivo sem o caminho para exibição
+            const displayName = fileName.split('/').pop();
+            
+            // Exibir loading
+            showFileLoading(displayName, true, "Testando acesso...");
+            
+            // Garantir codificação correta do caminho
+            const encodedPath = encodeURIComponent(fileName);
+            console.log(`Testando arquivo: ${fileName}, caminho codificado: ${encodedPath}`);
+            
+            fetch(`/api/test_cloud_file/${encodedPath}`)
+                .then(response => {
+                    if (!response.ok) {
+                        throw new Error(`Erro na requisição (${response.status}): ${response.statusText}`);
+                    }
+                    return response.json();
+                })
+                .then(data => {
+                    showFileLoading(displayName, false);
+                    
+                    let message = '';
+                    
+                    if (data.success && data.file_exists) {
+                        if (data.is_image && data.download_test.success) {
+                            message = 'Arquivo acessível! Teste de download bem-sucedido.';
+                        } else if (data.is_image && !data.download_test.success) {
+                            message = 'Arquivo existe, mas não foi possível fazer o download para teste.';
+                        } else {
+                            message = 'Arquivo encontrado e URL gerada com sucesso.';
+                        }
+                    } else {
+                        message = data.message || 'Erro ao testar arquivo.';
+                    }
+                    
+                    alert(message);
+                })
+                .catch(error => {
+                    console.error('Erro ao testar arquivo:', error);
+                    showFileLoading(displayName, false);
+                    alert(`Erro ao testar arquivo: ${error.message}`);
+                });
+        }
+
+        // Exibir/ocultar loading para um arquivo específico
+        function showFileLoading(fileName, show, message = "Testando...") {
+            const rows = document.querySelectorAll('#filesTable tbody tr');
+            
+            rows.forEach(row => {
+                const fileNameCell = row.querySelectorAll('td')[1];
+                
+                if (fileNameCell && fileNameCell.textContent === fileName) {
+                    const actionCell = row.querySelectorAll('td')[5];
+                    
+                    if (show) {
+                        actionCell.innerHTML = `
+                            <div class="spinner" style="width: 20px; height: 20px;"></div>
+                            <span style="margin-left: 10px;">${message}</span>
+                        `;
+                    } else {
+                        // Restaurar botões de ação
+                        const file = allFiles.find(f => f.name.split('/').pop() === fileName);
+                        
+                        if (file) {
+                            actionCell.innerHTML = `
+                                <div class="action-buttons">
+                                    ${file.is_image && file.url ? 
+                                      `<a href="${file.url}" class="btn btn-primary" target="_blank" title="Abrir em nova aba">
+                                          <i class="fas fa-external-link-alt"></i>
+                                       </a>
+                                       <button class="btn btn-primary btn-view" onclick="openPreview('${file.url}', '${file.name}', '${formatFileSize(file.size)}')" title="Visualizar imagem na interface">
+                                          <i class="fas fa-eye"></i>
+                                       </button>` : ''}
+                                    <button class="btn btn-download" onclick="downloadFile('${file.name}')" title="Baixar arquivo">
+                                        <i class="fas fa-download"></i>
+                                    </button>
+                                    <button class="btn btn-secondary" onclick="testFile('${file.name}')" title="Testar acesso">
+                                        <i class="fas fa-vial"></i>
+                                    </button>
+                                </div>
+                            `;
+                        }
+                    }
+                }
+            });
+        }
+
+        // Aplicar filtros
+        function applyFilters() {
+            renderFilesAndFolders();
+        }
+    </script>
+</body>
+</html> 
