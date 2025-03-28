@@ -21,6 +21,13 @@ import traceback
 from urllib.parse import unquote, quote
 import datetime  # Corrigindo o import do datetime
 import requests
+from camera_manager import CameraManager
+import numpy as np
+import time
+import threading
+
+# Inicializa o gerenciador de câmeras
+camera_manager = CameraManager()
 
 # Carrega as configurações do Firebase
 current_dir = os.path.dirname(os.path.abspath(__file__))
@@ -28,7 +35,6 @@ config_file_path = os.path.join(current_dir, "configs", "database.yaml")
 config = load_yaml(config_file_path)
 
 TEACHER_PASSWORD_HASH = config["teacher"]["password_hash"]
-# print(TEACHER_PASSWORD_HASH)
 
 # Initialize Firebase
 try:
@@ -53,6 +59,77 @@ except Exception as e:
     print(f"Erro ao inicializar Firebase: {e}")
     db = None
     bucket = None
+
+# Inicializa o Flask
+app = Flask(__name__, 
+           template_folder=os.path.join(current_dir, "template"))
+print(f"Diretório de templates: {app.template_folder}")
+print(f"Caminho absoluto do diretório de templates: {os.path.abspath(app.template_folder)}")
+print(f"Arquivos no diretório de templates: {os.listdir(app.template_folder)}")
+app.secret_key = "123456"  # Add this line
+
+# Specify the directory to save uploaded images
+UPLOAD_FOLDER = os.path.join("static", "images")
+app.config["UPLOAD_FOLDER"] = UPLOAD_FOLDER
+
+# Outros diretórios importantes
+RECOGNIZED_FOLDER = os.path.join("static", "recognized")
+
+# Garante que as pastas necessárias existam
+os.makedirs(UPLOAD_FOLDER, exist_ok=True)
+os.makedirs(RECOGNIZED_FOLDER, exist_ok=True)
+print(f"Diretórios inicializados: {UPLOAD_FOLDER}, {RECOGNIZED_FOLDER}")
+
+# Variáveis globais para controle dos eventos de reconhecimento
+recognized_events = []  # Lista que armazenará os eventos a serem enviados para o front-end
+
+# Dicionários para controle da detecção contínua
+user_detection_times = {}
+user_modal_triggered = {}
+face_cache = {}
+cache_threshold = 1.0  # segundos
+attendance_registered = set()  # Alunos que tiveram presença registrada
+
+# Carrega o banco de dados uma vez e cria um cache simples
+database_cache = {}
+
+def reload_database_cache():
+    """Recarrega o cache de embeddings do banco de dados para reconhecimento facial"""
+    global database_cache
+    print("Recarregando cache de embeddings faciais...")
+    database_cache = {}
+    students_data = db.child("Students").get()
+    
+    if students_data:
+        if isinstance(students_data, list):
+            for studentInfo in students_data:
+                if isinstance(studentInfo, dict) and "name" in studentInfo and "embeddings" in studentInfo:
+                    database_cache[studentInfo["name"]] = studentInfo["embeddings"]
+                    print(f"Embedding carregado para: {studentInfo['name']}")
+        elif isinstance(students_data, dict):
+            for student_id, studentInfo in students_data.items():
+                if isinstance(studentInfo, dict) and "name" in studentInfo and "embeddings" in studentInfo:
+                    database_cache[studentInfo["name"]] = studentInfo["embeddings"]
+                    print(f"Embedding carregado para: {studentInfo['name']}")
+    
+    print(f"Cache de embeddings recarregado com sucesso: {len(database_cache)} usuários")
+    return database_cache
+
+# Carrega o cache inicialmente
+reload_database_cache()
+
+@app.route("/switch_camera", methods=["POST"])
+def switch_camera():
+    try:
+        camera_type = request.json.get("camera_type")
+        if camera_type not in ["local", "ip"]:
+            return jsonify({"success": False, "message": "Tipo de câmera inválido"}), 400
+            
+        camera_manager.switch_camera(camera_type)
+        return jsonify({"success": True, "message": f"Câmera alterada para {camera_type}"})
+    except Exception as e:
+        print(f"Erro ao trocar câmera: {e}")
+        return jsonify({"success": False, "message": str(e)}), 500
 
 def upload_database(filename):
     """
@@ -214,198 +291,168 @@ def match_with_database(img, database):
 
 def gen_frames_real_time():
     global recognized_events
-    video = cv2.VideoCapture(0)  # Inicializa a câmera
-    video.set(cv2.CAP_PROP_FRAME_WIDTH, 640)
-    video.set(cv2.CAP_PROP_FRAME_HEIGHT, 480)
-    video.set(cv2.CAP_PROP_FPS, 15)
-    
-    # Carrega o banco de dados uma vez e cria um cache simples
-    database_cache = {}
-    students_data = db.child("Students").get()
-    if students_data:
-        if isinstance(students_data, list):
-            for studentInfo in students_data:
-                if isinstance(studentInfo, dict) and "name" in studentInfo and "embeddings" in studentInfo:
-                    database_cache[studentInfo["name"]] = studentInfo["embeddings"]
-        elif isinstance(students_data, dict):
-            for student_id, studentInfo in students_data.items():
-                if isinstance(studentInfo, dict) and "name" in studentInfo and "embeddings" in studentInfo:
-                    database_cache[studentInfo["name"]] = studentInfo["embeddings"]
-    
-    # Dicionários para controle da detecção contínua
-    user_detection_times = {}
-    user_modal_triggered = {}
-    
-    skip_frames = 3  # Processa 1 a cada 3 frames
     frame_count = 0
-    # last_detected_info armazena sempre (face, label, is_match)
-    last_detected_info = []
-    face_cache = {}
-    cache_threshold = 1.0  # segundos
     
-    # Alunos com presença já registrada nesta sessão
-    attendance_registered = set()
+    # Referência local para registros de presença para evitar duplicados na mesma sessão
+    session_recognized = set(attendance_registered)
     
-    while True:
-        success, frame = video.read()
-        if not success:
-            break
-        
-        frame_count += 1
-        
-        # Nos frames que pulamos, reutiliza as informações armazenadas
-        if frame_count % skip_frames != 0:
-            for face, label, is_match in last_detected_info:
-                x, y, w, h = face
-                color = (0, 255, 0) if is_match else (0, 0, 255)
-                cv2.rectangle(frame, (x, y), (x+w, y+h), color, 1)
-                cv2.putText(frame, label, (x, y-5),
-                            cv2.FONT_HERSHEY_SIMPLEX, 0.5, color, 1)
-            _, buffer = cv2.imencode(".jpg", frame, [cv2.IMWRITE_JPEG_QUALITY, 50])
-            yield (b"--frame\r\n"
-                   b"Content-Type: image/jpeg\r\n\r\n" + buffer.tobytes() + b"\r\n")
-            continue
-        
-        # Reinicia a lista para o frame processado
-        last_detected_info = []
-        # Reduz o tamanho da imagem para uma detecção mais rápida
-        small_frame = cv2.resize(frame, (0, 0), fx=0.5, fy=0.5, interpolation=cv2.INTER_AREA)
-        faces = detect_faces(small_frame)
-        current_time = time.time()
-        
-        if faces is None or len(faces) == 0:
-            face_cache.clear()
-            cv2.putText(frame, "Aguardando rosto...", (10, 30),
-                        cv2.FONT_HERSHEY_SIMPLEX, 0.7, (255, 255, 255), 1)
-        else:
-            # Ajusta as coordenadas para o tamanho original (fator 2)
-            faces = [(int(x*2), int(y*2), int(w*2), int(h*2)) for x, y, w, h in faces]
-            faces = faces[:2]  # Processa no máximo 2 faces por frame
+    try:
+        while True:
+            # Tenta obter um frame da câmera atual
+            frame = camera_manager.read_frame()
             
-            for face in faces:
-                x, y, w, h = face
-                if w < 50 or h < 50:
-                    cv2.rectangle(frame, (x, y), (x+w, y+h), (0, 0, 255), 1)
-                    cv2.putText(frame, "", (x, y-5),
-                                cv2.FONT_HERSHEY_SIMPLEX, 0.5, (0, 0, 255), 1)
-                    last_detected_info.append((face, "", False))
-                    continue
+            # Se não conseguiu obter um frame, retorna um frame em branco
+            if frame is None:
+                print(f"Frame nulo recebido da câmera (tentativa {frame_count})")
+                frame_count += 1
                 
-                # Usa uma chave quantizada para cache de resultados
-                key = (int(x/10), int(y/10), int(w/10), int(h/10))
-                if key in face_cache and (current_time - face_cache[key][2] < cache_threshold):
-                    label, is_match, _ = face_cache[key]
-                else:
-                    try:
-                        aligned_face = align_face(frame, face)
-                        embedding_data = extract_features(aligned_face)
-                        if embedding_data:
-                            embedding = embedding_data[0]["embedding"]
-                            match_name = match_face(embedding, database_cache)
-                            label = match_name if match_name else "Desconhecido"
-                            is_match = bool(match_name)
-                            face_cache[key] = (label, is_match, current_time)
-                        else:
-                            label = "Não reconhecido"
+                # Após 3 tentativas consecutivas sem obter frame, envia um frame em branco para não travar o frontend
+                if frame_count >= 3:
+                    print("Enviando frame em branco após múltiplas falhas")
+                    blank_frame = np.zeros((480, 640, 3), np.uint8)
+                    cv2.putText(blank_frame, "Conectando...", (50, 240), cv2.FONT_HERSHEY_SIMPLEX, 1, (255, 255, 255), 2)
+                    _, buffer = cv2.imencode(".jpg", blank_frame)
+                    frame_bytes = buffer.tobytes()
+                    yield (b"--frame\r\n"
+                           b"Content-Type: image/jpeg\r\n\r\n" + frame_bytes + b"\r\n")
+                
+                # Pequena pausa para não sobrecarregar o CPU
+                time.sleep(0.1)
+                continue
+            
+            # Reseta o contador de frames vazios
+            frame_count = 0
+                
+            # Reduz o tamanho da imagem para uma detecção mais rápida
+            small_frame = cv2.resize(frame, (0, 0), fx=0.5, fy=0.5, interpolation=cv2.INTER_AREA)
+            faces = detect_faces(small_frame)
+            current_time = time.time()
+            
+            if faces is None or len(faces) == 0:
+                face_cache.clear()
+                cv2.putText(frame, "Aguardando rosto...", (10, 30),
+                            cv2.FONT_HERSHEY_SIMPLEX, 0.7, (255, 255, 255), 1)
+            else:
+                # Ajusta as coordenadas para o tamanho original (fator 2)
+                faces = [(int(x*2), int(y*2), int(w*2), int(h*2)) for x, y, w, h in faces]
+                faces = faces[:2]  # Processa no máximo 2 faces por frame
+                
+                for face in faces:
+                    x, y, w, h = face
+                    if w < 50 or h < 50:
+                        cv2.rectangle(frame, (x, y), (x+w, y+h), (0, 0, 255), 1)
+                        cv2.putText(frame, "", (x, y-5),
+                                    cv2.FONT_HERSHEY_SIMPLEX, 0.5, (0, 0, 255), 1)
+                        continue
+                    
+                    # Usa uma chave quantizada para cache de resultados
+                    key = (int(x/10), int(y/10), int(w/10), int(h/10))
+                    if key in face_cache and (current_time - face_cache[key][2] < cache_threshold):
+                        label, is_match, _ = face_cache[key]
+                    else:
+                        try:
+                            aligned_face = align_face(frame, face)
+                            embedding_data = extract_features(aligned_face)
+                            if embedding_data:
+                                embedding = embedding_data[0]["embedding"]
+                                match_name = match_face(embedding, database_cache)
+                                label = match_name if match_name else "Desconhecido"
+                                is_match = bool(match_name)
+                                face_cache[key] = (label, is_match, current_time)
+                            else:
+                                label = "Não reconhecido"
+                                is_match = False
+                        except Exception as e:
+                            print(f"Erro ao processar face: {e}")
+                            label = ""
                             is_match = False
-                    except Exception as e:
-                        print(f"Erro ao processar face: {e}")
-                        label = ""
-                        is_match = False
-                
-                last_detected_info.append((face, label, is_match))
-                color = (0, 255, 0) if is_match else (0, 0, 255)
-                cv2.rectangle(frame, (x, y), (x+w, y+h), color, 1)
-                cv2.putText(frame, label, (x, y-5),
-                            cv2.FONT_HERSHEY_SIMPLEX, 0.5, color, 1)
-                
-                # Lógica para disparar o modal de reconhecimento
-                if is_match and label != "Desconhecido":
-                    if label not in user_detection_times:
-                        user_detection_times[label] = current_time
-                        user_modal_triggered[label] = False
-                    elif (current_time - user_detection_times[label] >= 1.5) and not user_modal_triggered[label]:
-                        # Cria um evento para enviar ao front-end
-                        recognized_events.append({"user": label, "timestamp": current_time})
-                        user_modal_triggered[label] = True
-                        
-                        # Registra a presença no banco de dados se ainda não foi registrada nesta sessão
-                        if label not in attendance_registered:
-                            try:
-                                # Atualiza a presença em todos os laboratórios do aluno
-                                print(f"Registrando presença para {label}")
-                                
-                                # Obtém os dados atualizados do aluno
-                                current_students_data = db.child("Students").get()
-                                
-                                if isinstance(current_students_data, list):
-                                    for i, studentInfo in enumerate(current_students_data):
-                                        if studentInfo and studentInfo.get("name") == label:
-                                            classes_info = studentInfo.get("classes", {})
-                                            
-                                            # Atualiza a presença em todas as disciplinas do aluno
-                                            for lab_code in classes_info:
-                                                current_count = classes_info.get(lab_code, 0)
-                                                print(f"Incrementando presença em {lab_code} de {current_count} para {current_count + 1}")
-                                                db.child(f"Students/{i}/classes/{lab_code}").set(current_count + 1)
+                    
+                    color = (0, 255, 0) if is_match else (0, 0, 255)
+                    cv2.rectangle(frame, (x, y), (x+w, y+h), color, 1)
+                    cv2.putText(frame, label, (x, y-5),
+                                cv2.FONT_HERSHEY_SIMPLEX, 0.5, color, 1)
+                    
+                    # Lógica para disparar o modal de reconhecimento
+                    if is_match and label != "Desconhecido":
+                        # Verifica se já foi detectado nesta sessão do stream atual
+                        if label not in user_detection_times:
+                            user_detection_times[label] = current_time
+                            user_modal_triggered[label] = False
+                        elif (current_time - user_detection_times[label] >= 1.5) and not user_modal_triggered[label]:
+                            recognized_events.append({"user": label, "timestamp": current_time})
+                            user_modal_triggered[label] = True
+                            
+                            # Registra a presença no banco de dados se ainda não foi registrada nesta sessão do servidor
+                            if label not in session_recognized:
+                                try:
+                                    print(f"Registrando presença para {label}")
+                                    current_students_data = db.child("Students").get()
+                                    
+                                    if isinstance(current_students_data, list):
+                                        for i, studentInfo in enumerate(current_students_data):
+                                            if studentInfo and studentInfo.get("name") == label:
+                                                classes_info = studentInfo.get("classes", {})
                                                 
-                                                # Registra a presença no histórico
-                                                print(f"Registrando presença no histórico para aluno {label} (ID: {i}) na disciplina {lab_code}")
-                                                register_attendance(str(i), label, lab_code, "Monitoramento em Tempo Real")
-                                            
-                                            # Marca que o aluno já teve presença registrada nesta sessão
-                                            attendance_registered.add(label)
-                                            break
-                                
-                                elif isinstance(current_students_data, dict):
-                                    for student_id, studentInfo in current_students_data.items():
-                                        if studentInfo and studentInfo.get("name") == label:
-                                            classes_info = studentInfo.get("classes", {})
-                                            
-                                            # Atualiza a presença em todas as disciplinas do aluno
-                                            for lab_code in classes_info:
-                                                current_count = classes_info.get(lab_code, 0)
-                                                print(f"Incrementando presença em {lab_code} de {current_count} para {current_count + 1}")
-                                                db.child(f"Students/{student_id}/classes/{lab_code}").set(current_count + 1)
+                                                for lab_code in classes_info:
+                                                    current_count = classes_info.get(lab_code, 0)
+                                                    print(f"Incrementando presença em {lab_code} de {current_count} para {current_count + 1}")
+                                                    db.child(f"Students/{i}/classes/{lab_code}").set(current_count + 1)
+                                                    register_attendance(str(i), label, lab_code, "Monitoramento em Tempo Real")
                                                 
-                                                # Registra a presença no histórico
-                                                print(f"Registrando presença no histórico para aluno {label} (ID: {student_id}) na disciplina {lab_code}")
-                                                register_attendance(str(student_id), label, lab_code, "Monitoramento em Tempo Real")
-                                            
-                                            # Marca que o aluno já teve presença registrada nesta sessão
-                                            attendance_registered.add(label)
-                                            break
-                                
-                                print(f"Presença registrada com sucesso para {label}")
-                            except Exception as e:
-                                print(f"Erro ao registrar presença para {label}: {e}")
+                                                # Adiciona aos dois conjuntos - o global e o local
+                                                attendance_registered.add(label)
+                                                session_recognized.add(label)
+                                                break
+                                    
+                                    elif isinstance(current_students_data, dict):
+                                        for student_id, studentInfo in current_students_data.items():
+                                            if studentInfo and studentInfo.get("name") == label:
+                                                classes_info = studentInfo.get("classes", {})
+                                                
+                                                for lab_code in classes_info:
+                                                    current_count = classes_info.get(lab_code, 0)
+                                                    print(f"Incrementando presença em {lab_code} de {current_count} para {current_count + 1}")
+                                                    db.child(f"Students/{student_id}/classes/{lab_code}").set(current_count + 1)
+                                                    register_attendance(str(student_id), label, lab_code, "Monitoramento em Tempo Real")
+                                                
+                                                # Adiciona aos dois conjuntos - o global e o local
+                                                attendance_registered.add(label)
+                                                session_recognized.add(label)
+                                                break
+                                    
+                                    print(f"Presença registrada com sucesso para {label}")
+                                except Exception as e:
+                                    print(f"Erro ao registrar presença para {label}: {e}")
+            
+            # Adiciona informação de status da câmera atual
+            cv2.putText(frame, f"Camera: {camera_manager.current_camera_type.upper()}", 
+                       (frame.shape[1] - 200, 30), cv2.FONT_HERSHEY_SIMPLEX, 0.6, (0, 255, 255), 2)
+            
+            # Codifica o frame em JPEG com qualidade reduzida para melhor performance
+            _, buffer = cv2.imencode(".jpg", frame, [cv2.IMWRITE_JPEG_QUALITY, 50])
+            frame_bytes = buffer.tobytes()
+            
+            # Envia o frame com os headers corretos
+            yield (b"--frame\r\n"
+                   b"Content-Type: image/jpeg\r\n\r\n" + frame_bytes + b"\r\n")
+                   
+    except Exception as e:
+        print(f"Erro no gen_frames_real_time: {e}")
+        import traceback
+        print(traceback.format_exc())
         
-        _, buffer = cv2.imencode(".jpg", frame, [cv2.IMWRITE_JPEG_QUALITY, 50])
-        yield (b"--frame\r\n"
-               b"Content-Type: image/jpeg\r\n\r\n" + buffer.tobytes() + b"\r\n")
-
-
-
-
-app = Flask(__name__, 
-           template_folder=os.path.join(current_dir, "template"))
-print(f"Diretório de templates: {app.template_folder}")
-print(f"Caminho absoluto do diretório de templates: {os.path.abspath(app.template_folder)}")
-print(f"Arquivos no diretório de templates: {os.listdir(app.template_folder)}")
-app.secret_key = "123456"  # Add this line
-
-# Specify the directory to save uploaded images
-UPLOAD_FOLDER = os.path.join("static", "images")
-app.config["UPLOAD_FOLDER"] = UPLOAD_FOLDER
-
-# Outros diretórios importantes
-RECOGNIZED_FOLDER = os.path.join("static", "recognized")
-
-# Garante que as pastas necessárias existam
-os.makedirs(UPLOAD_FOLDER, exist_ok=True)
-os.makedirs(RECOGNIZED_FOLDER, exist_ok=True)
-print(f"Diretórios inicializados: {UPLOAD_FOLDER}, {RECOGNIZED_FOLDER}")
-
+        # Em caso de erro, envia um frame com mensagem de erro
+        try:
+            error_frame = np.zeros((480, 640, 3), np.uint8)
+            cv2.putText(error_frame, "Erro na câmera", (50, 240), cv2.FONT_HERSHEY_SIMPLEX, 1, (0, 0, 255), 2)
+            _, buffer = cv2.imencode(".jpg", error_frame)
+            frame_bytes = buffer.tobytes()
+            yield (b"--frame\r\n"
+                  b"Content-Type: image/jpeg\r\n\r\n" + frame_bytes + b"\r\n")
+        except:
+            # Se tudo falhar, envia um frame vazio
+            yield (b"--frame\r\n"
+                  b"Content-Type: image/jpeg\r\n\r\n" + b"" + b"\r\n")
 
 @app.route("/")
 def home():
@@ -699,6 +746,9 @@ def submit_info():
 
         # Salva os dados do aluno
         db.child(f"Students/{studentId}").set(student_data)
+        
+        # Recarrega o cache de embeddings para reconhecer o novo usuário imediatamente
+        reload_database_cache()
 
         # Adiciona mensagem de sucesso como flash
         flash(f"Cadastro de {name} realizado com sucesso!", "success")
@@ -719,6 +769,10 @@ def recognize():
     
     try:
         print("Iniciando reconhecimento facial...")
+        
+        # Recarrega o banco de dados para reconhecer novos usuários cadastrados
+        reload_database_cache()
+        
         # Inicializa a câmera se ainda não estiver inicializada
         cap = cv2.VideoCapture(0)
         if not cap.isOpened():
@@ -747,27 +801,10 @@ def recognize():
         cv2.imwrite("static/recognized/original.png", frame)
         print(f"Imagem capturada: {frame.shape}")
         
-        # Carrega os dados dos alunos do Firebase
-        students_data = db.child("Students").get()
-        database = {}
+        # Usa o cache de database já carregado para reconhecimento
         
-        if students_data:
-            print("Dados dos alunos obtidos do Firebase")
-            if isinstance(students_data, list):
-                for studentInfo in students_data:
-                    if isinstance(studentInfo, dict) and "name" in studentInfo and "embeddings" in studentInfo:
-                        database[studentInfo["name"]] = studentInfo["embeddings"]
-            elif isinstance(students_data, dict):
-                for student_id, studentInfo in students_data.items():
-                    if isinstance(studentInfo, dict) and "name" in studentInfo and "embeddings" in studentInfo:
-                        database[studentInfo["name"]] = studentInfo["embeddings"]
-            
-            print(f"Banco de dados de faces carregado: {len(database)} faces")
-        else:
-            print("Nenhum dado de aluno encontrado no Firebase")
-
         # Executa o reconhecimento facial
-        detection = match_with_database(frame, database)
+        detection = match_with_database(frame, database_cache)
         print(f"Resultado do reconhecimento: {detection}")
         
         if match:
@@ -1080,25 +1117,24 @@ def select_class():
 
 
 def gen_frames():
-    global video
     try:
-        video = cv2.VideoCapture(0)
+        # Usa a câmera atual do gerenciador
         while True:
-            success, frame = video.read()
-            if not success:
-                break
-            else:
-                ret, buffer = cv2.imencode(".jpg", frame)
-                frame = buffer.tobytes()
+            frame = camera_manager.read_frame()
+            if frame is None:
+                continue
+            ret, buffer = cv2.imencode(".jpg", frame)
+            frame = buffer.tobytes()
             yield (b"--frame\r\n" b"Content-Type: image/jpeg\r\n\r\n" + frame + b"\r\n")
     except Exception as e:
         print(f"Erro ao gerar frames: {e}")
-        # Consider yielding an error frame or handling the error differently
-        yield (b"--frame\r\n" b"Content-Type: image/jpeg\r\n\r\n" + b"" + b"\r\n") # Yield empty frame on error
+        yield (b"--frame\r\n" b"Content-Type: image/jpeg\r\n\r\n" + b"" + b"\r\n")
 
 @app.route("/real_time")
 def real_time():
     try:
+        # Recarrega o cache ao entrar na página para garantir dados atualizados
+        reload_database_cache()
         return render_template("real_time.html")
     except Exception as e:
         print(f"Erro ao carregar a página de presença em tempo real: {e}")
@@ -1106,7 +1142,14 @@ def real_time():
     
 @app.route('/video_feed_real_time')
 def video_feed_real_time():
-    return Response(gen_frames_real_time(), mimetype='multipart/x-mixed-replace; boundary=frame')
+    """Rota para o feed de vídeo em tempo real"""
+    return Response(gen_frames_real_time(),
+                    mimetype='multipart/x-mixed-replace; boundary=frame',
+                    headers={
+                        'Cache-Control': 'no-cache, no-store, must-revalidate',
+                        'Pragma': 'no-cache',
+                        'Expires': '0'
+                    })
 
 import time
 import cv2
@@ -2110,6 +2153,112 @@ def page_not_found(e):
         import traceback
         print(traceback.format_exc())
         return str(e), 500
+
+@app.route('/release_camera', methods=['POST'])
+def release_camera():
+    """Endpoint para liberar os recursos da câmera quando o usuário sair da página"""
+    try:
+        global user_detection_times, user_modal_triggered, face_cache, recognized_events, attendance_registered
+        
+        # Obtém o tipo de câmera atual para referência no log
+        current_camera = camera_manager.current_camera_type or "nenhuma"
+        print(f"Liberando recursos da câmera ({current_camera})")
+        
+        # Limpa os caches de reconhecimento facial para permitir reconhecimentos na próxima vez
+        user_detection_times = {}
+        user_modal_triggered = {}
+        face_cache = {}
+        recognized_events = []
+        
+        # Verifica se deve limpar o registro de presença
+        # Por padrão, limpa ao chamar explicitamente (como no botão "Atualizar Câmera")
+        # Não limpa quando o usuário simplesmente navega para outra página
+        data = request.get_json(silent=True) or {}
+        clear_attendance = data.get('clearAttendance', True)
+        reload_cache = data.get('reloadCache', True)
+        
+        if clear_attendance:
+            print("Limpando registro de presença para permitir novos registros")
+            attendance_registered = set()
+        else:
+            print("Mantendo registro de presença")
+            
+        # Recarrega o cache se solicitado
+        if reload_cache:
+            print("Recarregando cache de embeddings faciais")
+            reload_database_cache()
+        
+        # Libera os recursos da câmera com timeout para evitar travamentos
+        import threading
+        
+        def release_with_timeout():
+            try:
+                # Configura um timeout para a liberação de recursos para evitar que fique preso
+                result = camera_manager.release()
+                print(f"Liberação de recursos da câmera: {'sucesso' if result else 'falha'}")
+            except Exception as e:
+                print(f"Erro durante liberação com timeout: {e}")
+                # Força limpeza de referências mesmo em caso de erro
+                camera_manager.local_camera = None
+                camera_manager.ip_camera = None
+                camera_manager.current_camera = None
+                camera_manager.current_camera_type = None
+        
+        # Define timeout para 3 segundos
+        release_thread = threading.Thread(target=release_with_timeout)
+        release_thread.daemon = True
+        release_thread.start()
+        release_thread.join(timeout=3)
+        
+        # Se o thread ainda estiver ativo após o timeout, forçamos limpeza das referências
+        if release_thread.is_alive():
+            print("AVISO: Timeout na liberação de recursos da câmera. Forçando limpeza de referências.")
+            camera_manager.local_camera = None
+            camera_manager.ip_camera = None
+            camera_manager.current_camera = None
+            camera_manager.current_camera_type = None
+        
+        return jsonify({"success": True, "message": f"Recursos da câmera ({current_camera}) liberados com sucesso"})
+    except Exception as e:
+        print(f"Erro ao liberar recursos da câmera: {e}")
+        # Tenta limpeza forçada em caso de exceção
+        try:
+            camera_manager.local_camera = None
+            camera_manager.ip_camera = None
+            camera_manager.current_camera = None
+            camera_manager.current_camera_type = None
+        except:
+            pass
+        return jsonify({"success": False, "message": str(e)}), 500
+
+@app.before_request
+def check_camera_routes():
+    """Verifica se a requisição é para uma rota de câmera e inicializa se necessário"""
+    # Lista de rotas que usam a câmera
+    camera_routes = ['/real_time', '/video_feed_real_time']
+    
+    # Se estiver saindo de uma rota de câmera para uma não relacionada à câmera
+    if request.path not in camera_routes and request.referrer:
+        # Verifica se a página anterior era uma das rotas de câmera
+        for route in camera_routes:
+            if route in request.referrer and request.path != '/switch_camera' and request.path != '/release_camera':
+                # Não vamos liberar a câmera aqui para evitar liberação prematura
+                # A liberação principal será feita pelo endpoint /release_camera
+                print(f"Navegando de {request.referrer} para {request.path}")
+                break
+    
+    # Se estiver entrando em uma rota de câmera, verifica se o gerenciador está em um estado válido
+    if request.path in camera_routes:
+        # Verifica se o gerenciador de câmera está em um estado válido
+        if camera_manager.current_camera is None or camera_manager.current_camera_type is None:
+            print("Gerenciador de câmera em estado inválido. Reinicializando...")
+            # Garante que todas as possíveis câmeras sejam liberadas
+            camera_manager.release()
+            # Reinicializa com a câmera local
+            camera_manager.initialize_local_camera()
+            camera_manager.current_camera = camera_manager.local_camera
+            camera_manager.current_camera_type = "local"
+            camera_manager.consecutive_errors = 0
 
 if __name__ == "__main__":
     app.run(debug=True)
