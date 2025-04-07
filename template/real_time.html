@@ -312,7 +312,7 @@
       width: 100%;
       height: 100%;
       background: rgba(0, 0, 0, 0.7);
-      display: flex;
+      display: none;
       justify-content: center;
       align-items: center;
       z-index: 10;
@@ -443,6 +443,67 @@
         flex-direction: column;
       }
     }
+
+    .camera-controls {
+      margin: 1rem 0;
+      display: flex;
+      align-items: center;
+      gap: 1rem;
+      padding: 1rem;
+      background-color: var(--color-light);
+      border-radius: 8px;
+    }
+
+    .camera-controls label {
+      font-weight: 500;
+      color: var(--color-dark);
+    }
+
+    .camera-controls select {
+      padding: 0.5rem 1rem;
+      border: 1px solid var(--color-secondary);
+      border-radius: 4px;
+      background-color: white;
+      color: var(--color-dark);
+      font-size: 1rem;
+      cursor: pointer;
+      transition: var(--transition);
+    }
+
+    .camera-controls select:hover {
+      border-color: var(--color-primary);
+    }
+
+    .camera-controls select:focus {
+      outline: none;
+      border-color: var(--color-primary);
+      box-shadow: 0 0 0 2px var(--color-primary-light);
+    }
+
+    .camera-status {
+      display: inline-flex;
+      align-items: center;
+      margin-left: auto;
+      padding: 0.25rem 0.75rem;
+      border-radius: 4px;
+      font-size: 0.9rem;
+      font-weight: 500;
+    }
+
+    .camera-status.success {
+      background-color: var(--color-success);
+      color: white;
+    }
+
+    .camera-status.connecting {
+      background-color: var(--color-warning);
+      color: white;
+    }
+
+    .camera-status.error {
+      background-color: var(--color-danger);
+      color: white;
+    }
   </style>
 </head>
 <body>
@@ -474,8 +535,17 @@
             <i class="fas fa-video"></i> Monitoramento em tempo real
           </h3>
           
+          <div class="camera-controls">
+            <label for="cameraSelect">Selecione a câmera:</label>
+            <select id="cameraSelect" onchange="switchCamera(this.value)">
+              <option value="local">Câmera Local</option>
+              <option value="ip">Câmera LIA</option>
+            </select>
+            <div id="cameraStatus" class="camera-status"></div>
+          </div>
+          
           <div class="video-container">
-            <img id="realTimeVideo" src="/video_feed_real_time" alt="Câmera em tempo real">
+            <img id="realTimeVideo" src="/video_feed_real_time" alt="Câmera em tempo real" style="width: 100%; height: auto; display: block;">
             <div id="loadingOverlay">
               <div class="loader"></div>
             </div>
@@ -490,7 +560,7 @@
             <a href="/" class="action-btn secondary">
               <i class="fas fa-home"></i> Voltar ao Início
             </a>
-            <button onclick="window.location.reload()" class="action-btn">
+            <button onclick="refreshCamera()" class="action-btn">
               <i class="fas fa-sync-alt"></i> Atualizar Câmera
             </button>
           </div>
@@ -547,6 +617,12 @@
 
     videoElement.onload = function() {
       loadingOverlay.style.display = "none";
+    };
+
+    videoElement.onerror = function() {
+      console.error("Erro ao carregar o vídeo");
+      loadingOverlay.style.display = "none";
+      showNotification("Erro ao carregar o vídeo. Tente novamente.", true);
     };
 
     // Atualiza o relógio
@@ -662,6 +738,268 @@
     
     // Inicia a verificação imediatamente
     checkRecognitions();
+
+    // Inicializa o estado da câmera ao carregar a página
+    document.addEventListener('DOMContentLoaded', function() {
+      // Limpa as estruturas de dados ao iniciar nova visita à página
+      recognizedUsers.clear();
+      recognitionCount = 0;
+      document.getElementById('recognized-count').textContent = "0";
+      updateRecognitionList();
+      
+      const cameraStatus = document.getElementById("cameraStatus");
+      cameraStatus.className = "camera-status success";
+      cameraStatus.innerHTML = '<i class="fas fa-check-circle"></i> Conectado';
+      
+      // Atualiza o evento do video
+      const videoElement = document.getElementById("realTimeVideo");
+      const loadingOverlay = document.getElementById("loadingOverlay");
+
+      videoElement.onload = function() {
+        console.log('Vídeo carregado com sucesso');
+        loadingOverlay.style.display = "none";
+      };
+
+      videoElement.onerror = function() {
+        console.error("Erro ao carregar o vídeo");
+        loadingOverlay.style.display = "none";
+        showNotification("Erro ao carregar o vídeo. Tente novamente.", true);
+        
+        // Atualiza o status para erro
+        cameraStatus.className = "camera-status error";
+        cameraStatus.innerHTML = '<i class="fas fa-exclamation-circle"></i> Erro de conexão';
+      };
+    });
+
+    // Quando o usuário sai da página, libera os recursos da câmera
+    window.addEventListener('beforeunload', function (e) {
+      // Não limpa o registro de presença quando navegamos para outra página
+      const requestData = JSON.stringify({
+        clearAttendance: false,
+        reloadCache: false // Não recarrega o cache quando apenas navegamos para outra página
+      });
+      
+      if (navigator.sendBeacon) {
+        navigator.sendBeacon('/release_camera', new Blob([requestData], {type: 'application/json'}));
+      } else {
+        // Fallback para navegadores que não suportam sendBeacon
+        fetch('/release_camera', {
+          method: 'POST',
+          keepalive: true,
+          headers: {
+            'Content-Type': 'application/json'
+          },
+          body: requestData
+        });
+      }
+    });
+
+    // Redundância com pagehide para maior confiabilidade (funciona em mais navegadores que beforeunload)
+    window.addEventListener('pagehide', function () {
+      const requestData = JSON.stringify({
+        clearAttendance: false,
+        reloadCache: false
+      });
+      
+      if (navigator.sendBeacon) {
+        navigator.sendBeacon('/release_camera', new Blob([requestData], {type: 'application/json'}));
+      } else {
+        fetch('/release_camera', {
+          method: 'POST',
+          keepalive: true,
+          headers: {
+            'Content-Type': 'application/json'
+          },
+          body: requestData
+        });
+      }
+    });
+
+    // Modificar a função de troca de câmera para liberar recursos antes de trocar
+    function switchCamera(cameraType) {
+      const videoElement = document.getElementById("realTimeVideo");
+      const loadingOverlay = document.getElementById("loadingOverlay");
+      const cameraStatus = document.getElementById("cameraStatus");
+      
+      // Mostra o overlay de loading
+      loadingOverlay.style.display = "flex";
+      
+      // Atualiza o status para conectando
+      cameraStatus.className = "camera-status connecting";
+      cameraStatus.innerHTML = '<i class="fas fa-sync fa-spin"></i> Conectando...';
+      
+      // Interrompe o stream atual para liberar recursos
+      if (videoElement.src) {
+        videoElement.src = '';
+      }
+      
+      fetch('/switch_camera', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({ camera_type: cameraType })
+      })
+      .then(response => response.json())
+      .then(data => {
+        if (data.success) {
+          // Recarrega o vídeo com timestamp para evitar cache
+          videoElement.src = "/video_feed_real_time?" + new Date().getTime();
+          
+          // Mostra mensagem de sucesso
+          showNotification(`Câmera alterada para ${cameraType === 'local' ? 'Câmera Local' : 'Câmera LIA'}`);
+          
+          // Atualiza o status para conectado após um pequeno delay
+          setTimeout(() => {
+            cameraStatus.className = "camera-status success";
+            cameraStatus.innerHTML = '<i class="fas fa-check-circle"></i> Conectado';
+          }, 2000);
+        } else {
+          console.error('Erro ao trocar câmera:', data.message);
+          showNotification('Erro ao trocar câmera: ' + data.message, true);
+          
+          // Atualiza o status para erro
+          cameraStatus.className = "camera-status error";
+          cameraStatus.innerHTML = '<i class="fas fa-exclamation-circle"></i> Erro de conexão';
+          
+          // Esconde o overlay após pequeno delay
+          setTimeout(() => {
+            loadingOverlay.style.display = "none";
+          }, 1000);
+        }
+      })
+      .catch(error => {
+        console.error('Erro ao trocar câmera:', error);
+        showNotification('Erro ao trocar câmera. Tente novamente.', true);
+        
+        // Atualiza o status para erro
+        cameraStatus.className = "camera-status error";
+        cameraStatus.innerHTML = '<i class="fas fa-exclamation-circle"></i> Erro de conexão';
+        
+        // Esconde o overlay após pequeno delay
+        setTimeout(() => {
+          loadingOverlay.style.display = "none";
+        }, 1000);
+      });
+    }
+
+    // Função para parar completamente o stream de vídeo
+    function stopVideoStream() {
+      const videoElement = document.getElementById("realTimeVideo");
+      if (videoElement.src) {
+        videoElement.src = '';
+      }
+      
+      // Envia uma requisição ao servidor para liberar os recursos
+      fetch('/release_camera', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({ clearAttendance: true })
+      })
+      .then(response => response.json())
+      .then(data => {
+        console.log('Recursos da câmera liberados:', data.message);
+      })
+      .catch(error => {
+        console.error('Erro ao liberar recursos da câmera:', error);
+      });
+    }
+
+    // Adiciona manipulador para botões de navegação
+    document.querySelectorAll('.nav-link, .action-btn').forEach(link => {
+      if (!link.classList.contains('active')) {  // Não aplicar ao link atual
+        link.addEventListener('click', function(event) {
+          // Se o href não é apenas "#", envia a solicitação para liberar a câmera
+          if (this.getAttribute('href') && this.getAttribute('href') !== '#') {
+            stopVideoStream();
+          }
+        });
+      }
+    });
+
+    // Função para exibir notificações
+    function showNotification(message, isError = false) {
+      const notification = document.getElementById('notification');
+      const notificationMessage = document.getElementById('notification-message');
+      const notificationIcon = notification.querySelector('.notification-icon i');
+      const notificationTitle = notification.querySelector('.notification-title');
+      
+      // Atualiza o conteúdo da notificação
+      notificationMessage.textContent = message;
+      
+      // Aplica estilo adequado para erro ou sucesso
+      if (isError) {
+        notification.style.borderLeftColor = 'var(--color-danger)';
+        notificationIcon.className = 'fas fa-exclamation-circle';
+        notificationIcon.parentElement.style.backgroundColor = 'var(--color-danger)';
+        notificationTitle.textContent = 'Erro';
+      } else {
+        notification.style.borderLeftColor = 'var(--color-success)';
+        notificationIcon.className = 'fas fa-check';
+        notificationIcon.parentElement.style.backgroundColor = 'var(--color-success)';
+        notificationTitle.textContent = 'Sucesso';
+      }
+      
+      notification.classList.add('show');
+      
+      setTimeout(() => {
+        notification.classList.remove('show');
+      }, 4000);
+    }
+
+    // Função para atualizar a câmera e reiniciar o reconhecimento
+    function refreshCamera() {
+      // Primeiro limpa o stream atual e registros de presença
+      stopVideoStream();
+      
+      // Limpa as estruturas de dados de reconhecimento
+      recognizedUsers.clear();
+      recognitionCount = 0;
+      document.getElementById('recognized-count').textContent = "0";
+      updateRecognitionList();
+      
+      // Mostra loading
+      const loadingOverlay = document.getElementById("loadingOverlay");
+      loadingOverlay.style.display = "flex";
+      
+      // Certifica-se de que o endpoint release_camera seja chamado
+      fetch('/release_camera', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({ 
+          clearAttendance: true,
+          reloadCache: true // Solicita explicitamente recarregar o cache de embeddings
+        })
+      })
+      .then(response => response.json())
+      .then(data => {
+        console.log('Recursos da câmera liberados:', data.message);
+        
+        // Aguarda um momento para garantir que os recursos sejam liberados
+        setTimeout(() => {
+          // Recarrega o vídeo com um novo timestamp para evitar cache
+          const videoElement = document.getElementById("realTimeVideo");
+          videoElement.src = "/video_feed_real_time?" + new Date().getTime();
+          
+          // Exibe mensagem de sucesso
+          showNotification("Câmera atualizada com sucesso! Banco de dados recarregado para novos usuários.");
+        }, 1000);
+      })
+      .catch(error => {
+        console.error('Erro ao liberar recursos:', error);
+        
+        // Mesmo em caso de erro, tenta recarregar o vídeo
+        setTimeout(() => {
+          const videoElement = document.getElementById("realTimeVideo");
+          videoElement.src = "/video_feed_real_time?" + new Date().getTime();
+          showNotification("Câmera atualizada, mas com alguns erros.", true);
+        }, 1000);
+      });
+    }
   </script>
 </body>
 </html>
