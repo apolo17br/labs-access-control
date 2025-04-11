@@ -9,7 +9,7 @@ from scipy.spatial.distance import cosine
 
 # Path to the shape predictor file
 current_dir = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-datFile = os.path.join(current_dir, '..', 'shape_predictor_68_face_landmarks.dat')
+datFile = os.path.join(current_dir, 'models', 'shape_predictor_68_face_landmarks.dat')
 # Load the cascade
 face_cascade = cv2.CascadeClassifier(
     cv2.data.haarcascades + "haarcascade_frontalface_default.xml"
