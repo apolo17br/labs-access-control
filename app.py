@@ -26,6 +26,8 @@ import numpy as np
 import time
 import threading
 
+from src.login.teacher_login import teacher_bp
+
 # Inicializa o gerenciador de câmeras
 camera_manager = CameraManager()
 
@@ -62,11 +64,14 @@ except Exception as e:
 
 # Inicializa o Flask
 app = Flask(__name__, 
-           template_folder=os.path.join(current_dir, "template"))
+           template_folder=os.path.join(current_dir, "src", "template"))
 print(f"Diretório de templates: {app.template_folder}")
 print(f"Caminho absoluto do diretório de templates: {os.path.abspath(app.template_folder)}")
 print(f"Arquivos no diretório de templates: {os.listdir(app.template_folder)}")
 app.secret_key = "123456"  # Add this line
+
+# Registrar os Blueprints
+app.register_blueprint(teacher_bp)
 
 # Specify the directory to save uploaded images
 UPLOAD_FOLDER = os.path.join("static", "images")
@@ -117,6 +122,58 @@ def reload_database_cache():
 
 # Carrega o cache inicialmente
 reload_database_cache()
+
+@app.route("/submit_info", methods=["POST"])
+def submit_info():
+    try:
+        # Get the form data
+        name = request.form.get("name")
+        email = request.form.get("email")
+        userType = request.form.get("userType")
+        classes = request.form.getlist("classes")  # Get all selected classes
+        password = request.form.get("password")
+
+        # Get the last uploaded image
+        studentId, _ = os.path.splitext(app.last_captured_image)
+        fileName = os.path.join(app.config["UPLOAD_FOLDER"], app.last_captured_image)
+        data = cv2.imread(fileName)
+
+        # Detect faces in the image
+        faces = detect_faces(data)
+
+        for face in faces:
+            # Align the face
+            aligned_face = align_face(data, face)
+
+            # Extract features from the face
+            embedding = extract_features(aligned_face)
+            break
+
+        # Add the information to the database
+        student_data = {
+            "name": name,
+            "email": email,
+            "userType": userType,
+            "classes": {class_: int("0") for class_ in classes},
+            "password": password,
+            "embeddings": embedding[0]["embedding"],
+        }
+
+        # Salva os dados do aluno
+        db.child(f"Students/{studentId}").set(student_data)
+        
+        # Recarrega o cache de embeddings para reconhecer o novo usuário imediatamente
+        reload_database_cache()
+
+        # Adiciona mensagem de sucesso como flash
+        flash(f"Cadastro de {name} realizado com sucesso!", "success")
+        
+        # Redireciona para a página inicial
+        return redirect(url_for("home"))
+    except Exception as e:
+        print(f"Erro ao submeter informações: {e}")
+        flash(f"Erro ao submeter informações: {e}", "error")
+        return redirect(url_for("add_info"))
 
 @app.route("/switch_camera", methods=["POST"])
 def switch_camera():
@@ -472,21 +529,6 @@ def add_info():
         return "Erro ao renderizar add_info"
 
 
-@app.route("/teacher_login", methods=["GET", "POST"])
-def teacher_login():
-    try:
-        if request.method == "POST":
-            password = request.form.get("password")
-            if check_password_hash(TEACHER_PASSWORD_HASH, password):
-                return redirect(url_for("attendance"))
-            else:
-                flash("Incorrect password")
-        return render_template("teacher_login.html")
-    except Exception as e:
-        print(f"Erro ao processar login do professor: {e}")
-        return "Erro ao processar login do professor"
-
-
 @app.route("/attendance")
 def attendance():
     try:
@@ -706,59 +748,6 @@ def capture():
         except:
             pass
         return jsonify({"success": False, "message": f"Erro ao capturar imagem: {e}"}), 500
-
-
-@app.route("/submit_info", methods=["POST"])
-def submit_info():
-    try:
-        # Get the form data
-        name = request.form.get("name")
-        email = request.form.get("email")
-        userType = request.form.get("userType")
-        classes = request.form.getlist("classes")  # Get all selected classes
-        password = request.form.get("password")
-
-        # Get the last uploaded image
-        studentId, _ = os.path.splitext(app.last_captured_image)
-        fileName = os.path.join(app.config["UPLOAD_FOLDER"], app.last_captured_image)
-        data = cv2.imread(fileName)
-
-        # Detect faces in the image
-        faces = detect_faces(data)
-
-        for face in faces:
-            # Align the face
-            aligned_face = align_face(data, face)
-
-            # Extract features from the face
-            embedding = extract_features(aligned_face)
-            break
-
-        # Add the information to the database
-        student_data = {
-            "name": name,
-            "email": email,
-            "userType": userType,
-            "classes": {class_: int("0") for class_ in classes},
-            "password": password,
-            "embeddings": embedding[0]["embedding"],
-        }
-
-        # Salva os dados do aluno
-        db.child(f"Students/{studentId}").set(student_data)
-        
-        # Recarrega o cache de embeddings para reconhecer o novo usuário imediatamente
-        reload_database_cache()
-
-        # Adiciona mensagem de sucesso como flash
-        flash(f"Cadastro de {name} realizado com sucesso!", "success")
-        
-        # Redireciona para a página inicial
-        return redirect(url_for("home"))
-    except Exception as e:
-        print(f"Erro ao submeter informações: {e}")
-        flash(f"Erro ao submeter informações: {e}", "error")
-        return redirect(url_for("add_info"))
 
 
 @app.route("/recognize", methods=["GET", "POST"])
