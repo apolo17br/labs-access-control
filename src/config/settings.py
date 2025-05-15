@@ -126,11 +126,12 @@ ALLOWED_EXTENSIONS = {"png", "jpg", "jpeg", "gif"}
 print("Módulo de configurações carregado.")
 
 # Configurações do Firebase
+firebase_private_key_env = os.getenv("FIREBASE_PRIVATE_KEY")
 FIREBASE_CONFIG = {
     "type": "service_account",
     "project_id": os.getenv("FIREBASE_PROJECT_ID"),
     "private_key_id": os.getenv("FIREBASE_PRIVATE_KEY_ID"),
-    "private_key": os.getenv("FIREBASE_PRIVATE_KEY").replace("\\n", "\n"),
+    "private_key": firebase_private_key_env.replace("\\n", "\n") if firebase_private_key_env else None,
     "client_email": os.getenv("FIREBASE_CLIENT_EMAIL"),
     "client_id": os.getenv("FIREBASE_CLIENT_ID"),
     "auth_uri": "https://accounts.google.com/o/oauth2/auth",
@@ -138,6 +139,11 @@ FIREBASE_CONFIG = {
     "auth_provider_x509_cert_url": "https://www.googleapis.com/oauth2/v1/certs",
     "client_x509_cert_url": os.getenv("FIREBASE_CLIENT_X509_CERT_URL")
 }
+
+if FIREBASE_CONFIG["private_key"] is None:
+    print("ERRO CRÍTICO: A variável de ambiente FIREBASE_PRIVATE_KEY não está definida ou é nula. Verifique seu arquivo .env ou as configurações de ambiente.")
+    # Considere levantar um erro se esta chave for absolutamente necessária para o funcionamento:
+    # raise ValueError("FIREBASE_PRIVATE_KEY não está definida e é obrigatória.")
 
 # Configurações da aplicação
 UPLOAD_FOLDER = "uploads"

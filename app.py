@@ -31,6 +31,10 @@ from src.config import settings
 
 from src.login.teacher_login import teacher_bp
 
+# Variável global para controle do zoom no stream de vídeo
+# zoom_active = False # REMOVIDO - O zoom está ativo se zoom_factor > 1.0
+global_zoom_factor = 1.0 # Renomeado para evitar conflito com o argumento da função e inicializado como 1.0 (sem zoom)
+
 # Inicializa o gerenciador de câmeras
 camera_manager = CameraManager()
 
@@ -417,7 +421,8 @@ def match_with_database(img, database):
 
 
 def gen_frames_real_time():
-    global recognized_events
+    # global recognized_events, zoom_active, zoom_factor # zoom_active REMOVIDO
+    global recognized_events, global_zoom_factor # Usar global_zoom_factor
     frame_count = 0
     
     # Referência local para registros de presença para evitar duplicados na mesma sessão
@@ -449,8 +454,52 @@ def gen_frames_real_time():
             
             # Reseta o contador de frames vazios
             frame_count = 0
+
+            # --- NOVO: Aplicar Zoom se global_zoom_factor > 1.0 ---
+            if global_zoom_factor > 1.0:
+                try:
+                    h, w = frame.shape[:2]
+                    if h > 0 and w > 0: # Certificar que o frame tem dimensões válidas
+                        # Calcular o centro do corte
+                        center_x, center_y = w // 2, h // 2
+                        
+                        # Calcular a nova largura e altura da região de corte
+                        crop_w = int(w / global_zoom_factor)
+                        crop_h = int(h / global_zoom_factor)
+                        
+                        # Calcular os pontos de início do corte
+                        x_start = center_x - crop_w // 2
+                        y_start = center_y - crop_h // 2
+                        
+                        # Garantir que os pontos de corte estão dentro dos limites da imagem
+                        x_start = max(0, x_start)
+                        y_start = max(0, y_start)
+                        
+                        # Calcular os pontos finais do corte (precisa ser reavaliado após max(0,...) )
+                        x_end = x_start + crop_w
+                        y_end = y_start + crop_h
+                        
+                        # Garantir que os pontos finais não excedam as dimensões da imagem
+                        x_end = min(w, x_end)
+                        y_end = min(h, y_end)
+
+                        # Recortar o frame
+                        cropped_frame = frame[y_start:y_end, x_start:x_end]
+                        
+                        # Redimensionar a região cortada de volta ao tamanho original do frame
+                        if cropped_frame.size > 0:
+                             frame = cv2.resize(cropped_frame, (w, h), interpolation=cv2.INTER_LINEAR)
+                        else:
+                            print("Aviso: Corte do zoom resultou em frame vazio. Usando frame original.")
+                    else:
+                        print("Aviso: Frame inválido para aplicar zoom (dimensões 0).")
+                except Exception as e_zoom:
+                    print(f"Erro ao aplicar zoom: {e_zoom}")
+            # --- FIM: Aplicar Zoom ---
                 
-            # Reduz o tamanho da imagem para uma detecção mais rápida
+            # Reduz o tamanho da imagem para uma detecção mais rápida (esta linha pode precisar ser ajustada se o zoom já reduz muito)
+            # Se o zoom for aplicado, talvez não seja necessário este resize adicional ou ele pode ser condicional.
+            # Por ora, manterei como está, mas é um ponto de atenção.
             small_frame = cv2.resize(frame, (0, 0), fx=0.5, fy=0.5, interpolation=cv2.INTER_AREA)
             faces = detect_faces(small_frame)
             current_time = time.time()
@@ -556,7 +605,7 @@ def gen_frames_real_time():
                        (frame.shape[1] - 200, 30), cv2.FONT_HERSHEY_SIMPLEX, 0.6, (0, 255, 255), 2)
             
             # Codifica o frame em JPEG com qualidade reduzida para melhor performance
-            _, buffer = cv2.imencode(".jpg", frame, [cv2.IMWRITE_JPEG_QUALITY, 50])
+            _, buffer = cv2.imencode(".jpg", frame, [cv2.IMWRITE_JPEG_QUALITY, 50]) # Usar 'frame' aqui, não 'small_frame'
             frame_bytes = buffer.tobytes()
             
             # Envia o frame com os headers corretos
@@ -2318,6 +2367,35 @@ def check_camera_routes():
             camera_manager.current_camera = camera_manager.local_camera
             camera_manager.current_camera_type = "local"
             camera_manager.consecutive_errors = 0
+
+@app.route('/set_zoom_level', methods=['POST']) # Rota RENOMEADA
+def set_zoom_level_route(): # Função RENOMEADA
+    global global_zoom_factor # Usar a variável global renomeada
+    data = request.get_json()
+    if data and 'zoom_factor' in data:
+        try:
+            new_factor = float(data['zoom_factor'])
+            if new_factor >= 1.0:
+                global_zoom_factor = new_factor
+                print(f"Fator de zoom global definido para: {global_zoom_factor}")
+                return jsonify({"success": True, "zoom_factor": global_zoom_factor})
+            else:
+                global_zoom_factor = 1.0 # Resetar para sem zoom se o fator for inválido
+                print(f"Fator de zoom inválido recebido, resetando para: {global_zoom_factor}")
+                return jsonify({"success": False, "message": "Fator de zoom deve ser >= 1.0", "zoom_factor": global_zoom_factor}), 400
+        except ValueError:
+            return jsonify({"success": False, "message": "Fator de zoom inválido, deve ser um número."}), 400
+    return jsonify({"success": False, "message": "Dados inválidos, 'zoom_factor' esperado."}), 400
+
+@app.route('/toggle_zoom', methods=['POST'])
+def toggle_zoom_route():
+    global zoom_active
+    data = request.get_json()
+    if data and 'zoomed' in data:
+        zoom_active = bool(data['zoomed'])
+        print(f"Zoom active set to: {zoom_active}")
+        return jsonify({"success": True, "zoom_active": zoom_active})
+    return jsonify({"success": False, "message": "Invalid data"}), 400
 
 if __name__ == "__main__":
     app.run(debug=True)

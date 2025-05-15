@@ -564,6 +564,16 @@
               <i class="fas fa-sync-alt"></i> Atualizar Câmera
             </button>
           </div>
+
+          <!-- NOVO: Controles de Zoom -->
+          <div class="zoom-controls" style="margin-top: 1.5rem; padding: 1rem; background-color: var(--color-primary-light); border-radius: 8px;">
+            <label for="zoomSlider" style="display: block; margin-bottom: 0.5rem; font-weight: 500; color: var(--color-dark);">Nível de Zoom: <span id="zoomValue">1.0</span>x</label>
+            <input type="range" id="zoomSlider" min="1" max="5" value="1" step="0.1" style="width: 100%; margin-bottom: 1rem;">
+            <button id="applyZoomBtn" class="action-btn" style="width: 100%;">
+                <i class="fas fa-search"></i> Aplicar Zoom
+            </button>
+          </div>
+
         </div>
       </div>
 
@@ -1000,6 +1010,68 @@
         }, 1000);
       });
     }
+
+    // --- NOVO: Lógica para o Slider e Botão de Aplicar Zoom ---
+    const zoomSlider = document.getElementById('zoomSlider');
+    const zoomValueDisplay = document.getElementById('zoomValue');
+    const applyZoomBtn = document.getElementById('applyZoomBtn');
+    // const videoFeedElement = document.getElementById('realTimeVideo'); // Mantido se quiser feedback visual
+
+    let currentZoomFactor = 1.0;
+
+    if (zoomSlider && zoomValueDisplay) {
+        zoomSlider.addEventListener('input', () => {
+            zoomValueDisplay.textContent = parseFloat(zoomSlider.value).toFixed(1);
+            // Para aplicar zoom "ao vivo" enquanto desliza (pode gerar muitas requisições):
+            // applyZoom(parseFloat(zoomSlider.value)); 
+        });
+    }
+
+    function applyZoom(newZoomFactor) {
+        currentZoomFactor = parseFloat(newZoomFactor);
+        if (isNaN(currentZoomFactor) || currentZoomFactor < 1.0) {
+            currentZoomFactor = 1.0;
+        }
+
+        console.log(`Solicitando zoom para o backend: ${currentZoomFactor}x`);
+
+        fetch('/set_zoom_level', { // Nova rota no backend
+            method: 'POST',
+            headers: {
+                'Content-Type': 'application/json',
+            },
+            body: JSON.stringify({ zoom_factor: currentZoomFactor })
+        })
+        .then(response => response.json())
+        .then(data => {
+            if (data.success) {
+                console.log('Nível de zoom atualizado no backend para:', data.zoom_factor);
+                showNotification(`Zoom ajustado para ${data.zoom_factor.toFixed(1)}x`);
+                
+                // Opcional: feedback visual no frontend
+                // if (data.zoom_factor > 1.0) {
+                //     videoFeedElement.style.transform = `scale(${data.zoom_factor / 2})`; // Ajuste o fator de escala visual conforme necessário
+                // } else {
+                //     videoFeedElement.style.transform = 'scale(1)';
+                // }
+            } else {
+                console.error('Falha ao ajustar zoom no backend:', data.message);
+                showNotification('Falha ao ajustar zoom: ' + (data.message || 'Erro desconhecido'), true);
+            }
+        })
+        .catch(error => {
+            console.error('Erro ao comunicar para ajustar zoom:', error);
+            showNotification('Erro de comunicação ao ajustar zoom.', true);
+        });
+    }
+
+    if (applyZoomBtn && zoomSlider) {
+        applyZoomBtn.addEventListener('click', () => {
+            applyZoom(zoomSlider.value);
+        });
+    }
+    // --- FIM: Lógica para o Slider e Botão de Aplicar Zoom ---
+
   </script>
 </body>
 </html>
