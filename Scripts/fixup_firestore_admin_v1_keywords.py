@@ -1,4 +1,4 @@
-#!C:\Users\Caio Soares\Documents\Visual Studio 2024\Cursor\cursor-lia-reconhecimento-facial\lia-attendance-system\Scripts\python.exe
+#!C:\Users\Caio Soares\Documents\Visual Studio 2024\Cursor\lia2\labs-access-control\Scripts\python.exe
 # -*- coding: utf-8 -*-
 # Copyright 2024 Google LLC
 #

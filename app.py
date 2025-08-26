@@ -4,14 +4,14 @@ from werkzeug.security import check_password_hash
 from werkzeug.utils import secure_filename
 import os
 import cv2
-from datetime import datetime
+# from datetime import datetime # Moved potentially, check if needed here later
 import firebase_admin
 from firebase_admin import credentials
 from firebase_admin import db
 from firebase_admin import storage
 from detection.face_matching import detect_faces, align_face
 from detection.face_matching import extract_features, match_face
-from utils.configuration import load_yaml
+# from utils.configuration import load_yaml # Moved to settings.py
 from firebase_admin import firestore
 from io import BytesIO
 from mimetypes import guess_type
@@ -19,66 +19,94 @@ import json
 import re
 import traceback
 from urllib.parse import unquote, quote
-import datetime  # Corrigindo o import do datetime
+import datetime  # Keep this if used directly in app.py routes/logic
 import requests
 from camera_manager import CameraManager
 import numpy as np
 import time
 import threading
 
+# Import configurations from the new settings module
+from src.config import settings
+
+from src.login.teacher_login import teacher_bp
+
 # Inicializa o gerenciador de câmeras
 camera_manager = CameraManager()
 
-# Carrega as configurações do Firebase
-current_dir = os.path.dirname(os.path.abspath(__file__))
-config_file_path = os.path.join(current_dir, "configs", "database.yaml")
-config = load_yaml(config_file_path)
+# Carrega as configurações do Firebase -- REMOVED, now in settings
+# current_dir = os.path.dirname(os.path.abspath(__file__))
+# config_file_path = os.path.join(current_dir, "configs", "database.yaml")
+# config = load_yaml(config_file_path)
 
-TEACHER_PASSWORD_HASH = config["teacher"]["password_hash"]
+# TEACHER_PASSWORD_HASH = config["teacher"]["password_hash"] -- REMOVED, now in settings
 
 # Initialize Firebase
 try:
-    cred_path = os.path.join(current_dir, "..", config["firebase"]["pathToServiceAccount"])
-    cred = credentials.Certificate(cred_path)
-    firebase_admin.initialize_app(
-        cred,
-        {
-            "databaseURL": config["firebase"]["databaseURL"],
-            "storageBucket": config["firebase"]["storageBucket"],
-        },
-    )
-    # Usando apenas o Realtime Database
-    db = db.reference()
-    bucket = storage.bucket()
-    
-    # Adiciona logs para debug da estrutura do banco de dados
-    print(f"Tipo do objeto db: {type(db)}")
-    print(f"Métodos disponíveis em db: {dir(db)}")
-    print("Firebase inicializado com sucesso!")
+    # Use SERVICE_ACCOUNT_KEY_PATH from settings
+    if settings.SERVICE_ACCOUNT_KEY_PATH:
+        cred = credentials.Certificate(settings.SERVICE_ACCOUNT_KEY_PATH)
+        firebase_admin.initialize_app(
+            cred,
+            {
+                # Use DATABASE_URL and STORAGE_BUCKET from settings
+                "databaseURL": settings.DATABASE_URL,
+                "storageBucket": settings.STORAGE_BUCKET,
+            },
+        )
+        # Usando apenas o Realtime Database
+        db_ref = db.reference() # Assign to a different name initially
+        bucket_ref = storage.bucket() # Assign to a different name initially
+
+        # Adiciona logs para debug da estrutura do banco de dados
+        print(f"Tipo do objeto db_ref: {type(db_ref)}")
+        # print(f"Métodos disponíveis em db_ref: {dir(db_ref)}")
+        print("Firebase inicializado com sucesso!")
+    else:
+        print("ERRO CRÍTICO: Caminho da chave de serviço Firebase não configurado ou inválido. Firebase não inicializado.")
+        db_ref = None
+        bucket_ref = None
+
 except Exception as e:
-    print(f"Erro ao inicializar Firebase: {e}")
-    db = None
-    bucket = None
+    print(f"Erro CRÍTICO ao inicializar Firebase: {e}")
+    traceback.print_exc() # Print traceback for critical errors
+    db_ref = None
+    bucket_ref = None
+
+# Assign to global names (will be moved later)
+db = db_ref
+bucket = bucket_ref
 
 # Inicializa o Flask
-app = Flask(__name__, 
-           template_folder=os.path.join(current_dir, "template"))
+# Use PROJECT_ROOT from settings to define template folder relative to project root
+app = Flask(__name__,
+           template_folder=os.path.join(settings.PROJECT_ROOT, "src", "template"),
+           static_folder=os.path.join(settings.PROJECT_ROOT, settings.STATIC_FOLDER_REL))
+
+# Use SECRET_KEY from settings
+app.secret_key = settings.SECRET_KEY
+
+# Configure UPLOAD_FOLDER using the absolute path from settings
+app.config["UPLOAD_FOLDER"] = settings.UPLOAD_FOLDER_ABS
+
 print(f"Diretório de templates: {app.template_folder}")
 print(f"Caminho absoluto do diretório de templates: {os.path.abspath(app.template_folder)}")
-print(f"Arquivos no diretório de templates: {os.listdir(app.template_folder)}")
-app.secret_key = "123456"  # Add this line
+# print(f"Arquivos no diretório de templates: {os.listdir(app.template_folder)}") # Might fail if template folder is created later
 
-# Specify the directory to save uploaded images
-UPLOAD_FOLDER = os.path.join("static", "images")
-app.config["UPLOAD_FOLDER"] = UPLOAD_FOLDER
+# Registrar os Blueprints
+app.register_blueprint(teacher_bp)
 
-# Outros diretórios importantes
-RECOGNIZED_FOLDER = os.path.join("static", "recognized")
+# Specify the directory to save uploaded images -- REMOVED, now in settings
+# UPLOAD_FOLDER = os.path.join("static", "images")
+# app.config["UPLOAD_FOLDER"] = UPLOAD_FOLDER
 
-# Garante que as pastas necessárias existam
-os.makedirs(UPLOAD_FOLDER, exist_ok=True)
-os.makedirs(RECOGNIZED_FOLDER, exist_ok=True)
-print(f"Diretórios inicializados: {UPLOAD_FOLDER}, {RECOGNIZED_FOLDER}")
+# Outros diretórios importantes -- REMOVED, now in settings
+# RECOGNIZED_FOLDER = os.path.join("static", "recognized")
+
+# Garante que as pastas necessárias existam -- REMOVED, now done in settings
+# os.makedirs(UPLOAD_FOLDER, exist_ok=True)
+# os.makedirs(RECOGNIZED_FOLDER, exist_ok=True)
+# print(f"Diretórios inicializados: {UPLOAD_FOLDER}, {RECOGNIZED_FOLDER}")
 
 # Variáveis globais para controle dos eventos de reconhecimento
 recognized_events = []  # Lista que armazenará os eventos a serem enviados para o front-end
@@ -93,30 +121,129 @@ attendance_registered = set()  # Alunos que tiveram presença registrada
 # Carrega o banco de dados uma vez e cria um cache simples
 database_cache = {}
 
+# --- IMPORTANT: reload_database_cache and other functions below still use global `db` ---
+# --- This needs to be addressed when moving `db` initialization to src/database ---
+
 def reload_database_cache():
     """Recarrega o cache de embeddings do banco de dados para reconhecimento facial"""
     global database_cache
     print("Recarregando cache de embeddings faciais...")
     database_cache = {}
+    # Make sure `db` is initialized before calling this
+    if db is None:
+        print("ERRO: Instância do DB não inicializada, não é possível recarregar cache.")
+        return {}
+
     students_data = db.child("Students").get()
-    
+
     if students_data:
         if isinstance(students_data, list):
             for studentInfo in students_data:
                 if isinstance(studentInfo, dict) and "name" in studentInfo and "embeddings" in studentInfo:
                     database_cache[studentInfo["name"]] = studentInfo["embeddings"]
-                    print(f"Embedding carregado para: {studentInfo['name']}")
+                    # print(f"Embedding carregado para: {studentInfo['name']}")
         elif isinstance(students_data, dict):
             for student_id, studentInfo in students_data.items():
                 if isinstance(studentInfo, dict) and "name" in studentInfo and "embeddings" in studentInfo:
                     database_cache[studentInfo["name"]] = studentInfo["embeddings"]
-                    print(f"Embedding carregado para: {studentInfo['name']}")
-    
-    print(f"Cache de embeddings recarregado com sucesso: {len(database_cache)} usuários")
+                    # print(f"Embedding carregado para: {studentInfo['name']}")
+
+    print(f"Cache de embeddings recarregado com {len(database_cache)} usuários")
     return database_cache
 
 # Carrega o cache inicialmente
-reload_database_cache()
+# Needs to happen AFTER db is initialized
+if db:
+    reload_database_cache()
+else:
+    print("AVISO: DB não inicializado, cache de embeddings não carregado inicialmente.")
+
+@app.route("/submit_info", methods=["POST"])
+def submit_info():
+    try:
+        # Get the form data
+        name = request.form.get("name")
+        email = request.form.get("email")
+        userType = request.form.get("userType")
+        classes = request.form.getlist("classes")  # Get all selected classes
+        password = request.form.get("password")
+
+        # Get the last uploaded image
+        if not hasattr(app, 'last_captured_image') or not app.last_captured_image:
+             flash("Erro: Nenhuma imagem foi capturada recentemente.", "error")
+             return redirect(url_for("add_info"))
+
+        studentId, _ = os.path.splitext(app.last_captured_image)
+        # Use the absolute path from app.config
+        fileName = os.path.join(app.config["UPLOAD_FOLDER"], app.last_captured_image)
+
+        if not os.path.exists(fileName):
+            flash(f"Erro: Arquivo de imagem não encontrado: {fileName}", "error")
+            return redirect(url_for("add_info"))
+
+        data = cv2.imread(fileName)
+        if data is None:
+            flash(f"Erro ao ler imagem: {fileName}", "error")
+            return redirect(url_for("add_info"))
+
+        # Detect faces in the image
+        faces = detect_faces(data)
+        if not faces:
+            flash("Nenhum rosto detectado na imagem capturada.", "warning")
+            # Decide if you want to proceed without embedding or return error
+            return redirect(url_for("add_info")) # Or redirect to retry
+
+        embedding = None
+        for face in faces:
+            try:
+                # Align the face
+                aligned_face = align_face(data, face)
+                if aligned_face is None:
+                    print("Falha ao alinhar rosto")
+                    continue # Try next face
+
+                # Extract features from the face
+                embedding_result = extract_features(aligned_face)
+                if embedding_result and embedding_result[0]["embedding"]:
+                    embedding = embedding_result[0]["embedding"]
+                    print(f"Embedding extraído com sucesso para {name}")
+                    break # Use the first successful embedding
+                else:
+                    print("Falha ao extrair embedding")
+
+            except Exception as face_proc_err:
+                print(f"Erro ao processar face para {name}: {face_proc_err}")
+                # Continue trying other faces if available
+
+        if embedding is None:
+            flash("Não foi possível extrair as características faciais da imagem. Tente novamente.", "error")
+            return redirect(url_for("add_info"))
+
+        # Add the information to the database
+        student_data = {
+            "name": name,
+            "email": email,
+            "userType": userType,
+            "classes": {class_: int("0") for class_ in classes},
+            "password": password,
+            "embeddings": embedding,  # O embedding já é uma lista, não precisa acessar o índice 0
+        }
+
+        # Salva os dados do aluno
+        db.child(f"Students/{studentId}").set(student_data)
+        
+        # Recarrega o cache de embeddings para reconhecer o novo usuário imediatamente
+        reload_database_cache()
+
+        # Adiciona mensagem de sucesso como flash
+        flash(f"Cadastro de {name} realizado com sucesso!", "success")
+        
+        # Redireciona para a página inicial
+        return redirect(url_for("home"))
+    except Exception as e:
+        print(f"Erro ao submeter informações: {e}")
+        flash(f"Erro ao submeter informações: {e}", "error")
+        return redirect(url_for("add_info"))
 
 @app.route("/switch_camera", methods=["POST"])
 def switch_camera():
@@ -472,21 +599,6 @@ def add_info():
         return "Erro ao renderizar add_info"
 
 
-@app.route("/teacher_login", methods=["GET", "POST"])
-def teacher_login():
-    try:
-        if request.method == "POST":
-            password = request.form.get("password")
-            if check_password_hash(TEACHER_PASSWORD_HASH, password):
-                return redirect(url_for("attendance"))
-            else:
-                flash("Incorrect password")
-        return render_template("teacher_login.html")
-    except Exception as e:
-        print(f"Erro ao processar login do professor: {e}")
-        return "Erro ao processar login do professor"
-
-
 @app.route("/attendance")
 def attendance():
     try:
@@ -706,59 +818,6 @@ def capture():
         except:
             pass
         return jsonify({"success": False, "message": f"Erro ao capturar imagem: {e}"}), 500
-
-
-@app.route("/submit_info", methods=["POST"])
-def submit_info():
-    try:
-        # Get the form data
-        name = request.form.get("name")
-        email = request.form.get("email")
-        userType = request.form.get("userType")
-        classes = request.form.getlist("classes")  # Get all selected classes
-        password = request.form.get("password")
-
-        # Get the last uploaded image
-        studentId, _ = os.path.splitext(app.last_captured_image)
-        fileName = os.path.join(app.config["UPLOAD_FOLDER"], app.last_captured_image)
-        data = cv2.imread(fileName)
-
-        # Detect faces in the image
-        faces = detect_faces(data)
-
-        for face in faces:
-            # Align the face
-            aligned_face = align_face(data, face)
-
-            # Extract features from the face
-            embedding = extract_features(aligned_face)
-            break
-
-        # Add the information to the database
-        student_data = {
-            "name": name,
-            "email": email,
-            "userType": userType,
-            "classes": {class_: int("0") for class_ in classes},
-            "password": password,
-            "embeddings": embedding[0]["embedding"],
-        }
-
-        # Salva os dados do aluno
-        db.child(f"Students/{studentId}").set(student_data)
-        
-        # Recarrega o cache de embeddings para reconhecer o novo usuário imediatamente
-        reload_database_cache()
-
-        # Adiciona mensagem de sucesso como flash
-        flash(f"Cadastro de {name} realizado com sucesso!", "success")
-        
-        # Redireciona para a página inicial
-        return redirect(url_for("home"))
-    except Exception as e:
-        print(f"Erro ao submeter informações: {e}")
-        flash(f"Erro ao submeter informações: {e}", "error")
-        return redirect(url_for("add_info"))
 
 
 @app.route("/recognize", methods=["GET", "POST"])
