@@ -38,6 +38,8 @@ global_zoom_factor = 1.0 # Renomeado para evitar conflito com o argumento da fun
 # Variáveis globais para controle do zoom e thresholds
 global_threshold_zoom = 0.7  # Threshold quando zoom está ativo
 global_threshold_normal = 0.6  # Threshold quando sem zoom
+# NOVO: Flag global para ativar/desativar pré-processamento com zoom
+global_preprocess_with_zoom = True  # True = aplica pré-processamento, False = não aplica
 
 # Variáveis para controle de tracking otimizado
 tracking_cache = {}  # Cache para tracking de faces reconhecidas
@@ -497,6 +499,7 @@ def preprocess_frame(frame, apply_sharpen=True):
 def gen_frames_real_time():
     global recognized_events, global_zoom_factor, global_threshold_zoom, global_threshold_normal
     global tracking_cache, last_embedding_time
+    global global_preprocess_with_zoom  # NOVO: usar flag global
     frame_count = 0
     current_time = time.time()
     
@@ -564,8 +567,11 @@ def gen_frames_real_time():
                         
                         # Redimensionar a região cortada de volta ao tamanho original do frame
                         if cropped_frame.size > 0:
-                            # Aplica o pré-processamento antes do redimensionamento
-                            processed_frame = preprocess_frame(cropped_frame, apply_sharpen=True)
+                            # NOVO: só aplica pré-processamento se a flag estiver True
+                            if global_preprocess_with_zoom:
+                                processed_frame = preprocess_frame(cropped_frame, apply_sharpen=True)
+                            else:
+                                processed_frame = cropped_frame
                             frame = cv2.resize(processed_frame, (w, h), interpolation=cv2.INTER_LINEAR)
                         else:
                             print("Aviso: Corte do zoom resultou em frame vazio. Usando frame original.")
@@ -2576,6 +2582,59 @@ def is_same_face(face1, face2, threshold=30):
     size_diff = abs(w1*h1 - w2*h2) / (w1*h1)
     
     return distance < threshold and size_diff < 0.3
+
+# NOVO: Endpoint para ativar/desativar pré-processamento com zoom
+@app.route('/set_preprocess_with_zoom', methods=['POST'])
+def set_preprocess_with_zoom():
+    global global_preprocess_with_zoom
+    try:
+        data = request.get_json()
+        if data and 'enabled' in data:
+            global_preprocess_with_zoom = bool(data['enabled'])
+            print(f"Pré-processamento com zoom {'ativado' if global_preprocess_with_zoom else 'desativado'} pelo frontend.")
+            return jsonify({"success": True, "enabled": global_preprocess_with_zoom})
+        return jsonify({"success": False, "message": "Parâmetro 'enabled' não fornecido."}), 400
+    except Exception as e:
+        print(f"Erro ao definir flag de pré-processamento: {e}")
+        return jsonify({"success": False, "message": str(e)}), 500
+
+# NOVO: Endpoint para alterar thresholds via frontend
+@app.route('/set_thresholds_real_time', methods=['POST'])
+def set_thresholds_real_time():
+    global global_threshold_zoom, global_threshold_normal
+    try:
+        data = request.get_json()
+        if not data:
+            return jsonify({"success": False, "message": "Dados inválidos"}), 400
+        zoom_threshold = data.get('zoom_threshold')
+        normal_threshold = data.get('normal_threshold')
+        changed = False
+        if zoom_threshold is not None:
+            zoom_threshold = float(zoom_threshold)
+            if 0.5 <= zoom_threshold <= 0.9:
+                global_threshold_zoom = zoom_threshold
+                changed = True
+            else:
+                return jsonify({"success": False, "message": "Threshold de zoom deve estar entre 0.5 e 0.9"}), 400
+        if normal_threshold is not None:
+            normal_threshold = float(normal_threshold)
+            if 0.5 <= normal_threshold <= 0.9:
+                global_threshold_normal = normal_threshold
+                changed = True
+            else:
+                return jsonify({"success": False, "message": "Threshold normal deve estar entre 0.5 e 0.9"}), 400
+        if changed:
+            print(f"Thresholds atualizados: zoom={global_threshold_zoom}, normal={global_threshold_normal}")
+        return jsonify({
+            "success": True,
+            "message": "Thresholds atualizados com sucesso",
+            "current_thresholds": {
+                "zoom": global_threshold_zoom,
+                "normal": global_threshold_normal
+            }
+        })
+    except Exception as e:
+        return jsonify({"success": False, "message": str(e)}), 500
 
 if __name__ == "__main__":
     app.run(debug=True)

@@ -568,9 +568,26 @@
           <!-- NOVO: Controles de Zoom -->
           <div class="zoom-controls" style="margin-top: 1.5rem; padding: 1rem; background-color: var(--color-primary-light); border-radius: 8px;">
             <label for="zoomSlider" style="display: block; margin-bottom: 0.5rem; font-weight: 500; color: var(--color-dark);">Nível de Zoom: <span id="zoomValue">1.0</span>x</label>
-            <input type="range" id="zoomSlider" min="1" max="5" value="1" step="0.1" style="width: 100%; margin-bottom: 1rem;">
+            <input type="range" id="zoomSlider" min="1" max="10" value="1" step="0.1" style="width: 100%; margin-bottom: 1rem;">
             <button id="applyZoomBtn" class="action-btn" style="width: 100%;">
                 <i class="fas fa-search"></i> Aplicar Zoom
+            </button>
+            <!-- NOVO: Checkbox para pré-processamento -->
+            <div style="margin-top: 1rem; display: flex; align-items: center; gap: 0.5rem;">
+              <input type="checkbox" id="preprocessCheckbox" checked>
+              <label for="preprocessCheckbox" style="font-weight: 500; color: var(--color-dark);">Ativar pré-processamento com zoom</label>
+            </div>
+            <!-- NOVO: Controles de threshold -->
+            <div style="margin-top: 1rem;">
+              <label for="zoomThresholdInput" style="font-weight: 500; color: var(--color-dark);">Threshold com Zoom:</label>
+              <input type="number" id="zoomThresholdInput" min="0.5" max="0.9" step="0.01" value="0.7" style="width: 70px; margin-left: 0.5rem;">
+            </div>
+            <div style="margin-top: 0.5rem;">
+              <label for="normalThresholdInput" style="font-weight: 500; color: var(--color-dark);">Threshold Normal:</label>
+              <input type="number" id="normalThresholdInput" min="0.5" max="0.9" step="0.01" value="0.6" style="width: 70px; margin-left: 0.5rem;">
+            </div>
+            <button id="applyThresholdsBtn" class="action-btn secondary" style="width: 100%; margin-top: 0.8rem;">
+              <i class="fas fa-sliders-h"></i> Aplicar Thresholds
             </button>
           </div>
 
@@ -1071,6 +1088,67 @@
         });
     }
     // --- FIM: Lógica para o Slider e Botão de Aplicar Zoom ---
+
+    // --- NOVO: Checkbox para ativar/desativar pré-processamento com zoom ---
+    const preprocessCheckbox = document.getElementById('preprocessCheckbox');
+    if (preprocessCheckbox) {
+      preprocessCheckbox.addEventListener('change', function() {
+        fetch('/set_preprocess_with_zoom', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ enabled: this.checked })
+        })
+        .then(response => response.json())
+        .then(data => {
+          if (data.success) {
+            showNotification('Pré-processamento com zoom ' + (data.enabled ? 'ativado' : 'desativado'));
+          } else {
+            showNotification('Erro ao atualizar pré-processamento: ' + (data.message || 'Erro desconhecido'), true);
+          }
+        })
+        .catch(error => {
+          showNotification('Erro ao comunicar com o backend: ' + error, true);
+        });
+      });
+    }
+
+    // --- NOVO: Threshold controls ---
+    const zoomThresholdInput = document.getElementById('zoomThresholdInput');
+    const normalThresholdInput = document.getElementById('normalThresholdInput');
+    const applyThresholdsBtn = document.getElementById('applyThresholdsBtn');
+
+    if (applyThresholdsBtn && zoomThresholdInput && normalThresholdInput) {
+      applyThresholdsBtn.addEventListener('click', function() {
+        const zoomVal = parseFloat(zoomThresholdInput.value);
+        const normalVal = parseFloat(normalThresholdInput.value);
+        if (isNaN(zoomVal) || zoomVal < 0.5 || zoomVal > 0.9) {
+          showNotification('Threshold de zoom deve estar entre 0.5 e 0.9', true);
+          return;
+        }
+        if (isNaN(normalVal) || normalVal < 0.5 || normalVal > 0.9) {
+          showNotification('Threshold normal deve estar entre 0.5 e 0.9', true);
+          return;
+        }
+        fetch('/set_thresholds_real_time', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ zoom_threshold: zoomVal, normal_threshold: normalVal })
+        })
+        .then(response => response.json())
+        .then(data => {
+          if (data.success) {
+            showNotification('Thresholds atualizados com sucesso!');
+          } else {
+            showNotification('Erro ao atualizar thresholds: ' + (data.message || 'Erro desconhecido'), true);
+          }
+        })
+        .catch(error => {
+          showNotification('Erro ao comunicar com o backend: ' + error, true);
+        });
+      });
+    }
+
+    // --- FIM: Threshold controls ---
 
   </script>
 </body>
