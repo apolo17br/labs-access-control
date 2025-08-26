@@ -31,6 +31,22 @@ from src.config import settings
 
 from src.login.teacher_login import teacher_bp
 
+# Variável global para controle do zoom no stream de vídeo
+# zoom_active = False # REMOVIDO - O zoom está ativo se zoom_factor > 1.0
+global_zoom_factor = 1.0 # Renomeado para evitar conflito com o argumento da função e inicializado como 1.0 (sem zoom)
+
+# Variáveis globais para controle do zoom e thresholds
+global_threshold_zoom = 0.7  # Threshold quando zoom está ativo
+global_threshold_normal = 0.6  # Threshold quando sem zoom
+# NOVO: Flag global para ativar/desativar pré-processamento com zoom
+global_preprocess_with_zoom = True  # True = aplica pré-processamento, False = não aplica
+
+# Variáveis para controle de tracking otimizado
+tracking_cache = {}  # Cache para tracking de faces reconhecidas
+TRACKING_TIMEOUT = 2.0  # Tempo em segundos para manter o tracking
+EMBEDDING_INTERVAL = 0.5  # Intervalo mínimo entre extrações de embedding
+last_embedding_time = {}  # Último momento de extração de embedding por face
+
 # Inicializa o gerenciador de câmeras
 camera_manager = CameraManager()
 
@@ -307,7 +323,7 @@ def match_with_database(img, database):
     '''A função "match_with_database" recebe uma imagem e um banco de dados como entrada, detecta faces na
     imagem, alinha e extrai características de cada face, e faz a correspondência com uma face no banco de dados.
     '''
-    global match
+    global match, global_zoom_factor
     match = None
     try:
         print("Iniciando match_with_database...")
@@ -321,6 +337,10 @@ def match_with_database(img, database):
             
         height, width = img.shape[:2]
         print(f"Dimensões da imagem: {width}x{height}")
+        
+        # Define o threshold baseado no zoom
+        threshold = global_threshold_zoom if global_zoom_factor > 1.0 else global_threshold_normal
+        print(f"Usando threshold: {threshold} (zoom_factor: {global_zoom_factor})")
         
         # Tenta diferentes escalas para detecção facial
         faces = None
@@ -394,7 +414,7 @@ def match_with_database(img, database):
                     print(f"Características extraídas com sucesso: {len(embedding)}")
                     
                     # Tenta encontrar uma correspondência
-                    match_result = match_face(embedding, database)
+                    match_result = match_face(embedding, database, threshold=threshold)
                     print(f"Resultado da correspondência: {match_result}")
                     
                     if match_result:
@@ -415,10 +435,73 @@ def match_with_database(img, database):
         print(traceback.format_exc())
         return "Erro ao processar imagem"
 
+def preprocess_frame(frame, apply_sharpen=True):
+    """
+    Aplica pré-processamento na imagem para melhorar a qualidade do reconhecimento facial.
+    Usa técnicas leves para não impactar a performance.
+    """
+    try:
+        # Converte para YCrCb para processar apenas o canal de luminância
+        ycrcb = cv2.cvtColor(frame, cv2.COLOR_BGR2YCrCb)
+        y = ycrcb[:,:,0]
+        
+        # Ajusta os parâmetros baseado no zoom
+        if global_zoom_factor > 1.0:
+            # Parâmetros mais agressivos para zoom
+            clahe = cv2.createCLAHE(clipLimit=2.0, tileGridSize=(4,4))
+            y = clahe.apply(y)
+            
+            # Redução de ruído mais suave para preservar detalhes
+            y = cv2.bilateralFilter(y, d=3, sigmaColor=35, sigmaSpace=35)
+            
+            # Sharpening mais forte para zoom
+            if apply_sharpen:
+                # Kernel de sharpening mais agressivo para zoom
+                kernel = np.array([[-0.7,-0.7,-0.7],
+                                 [-0.7, 6.6,-0.7],
+                                 [-0.7,-0.7,-0.7]]) / 1.0
+                y = cv2.filter2D(y, -1, kernel)
+                
+                # Aplica um segundo sharpening mais suave para melhorar detalhes
+                kernel2 = np.array([[-0.3,-0.3,-0.3],
+                                  [-0.3, 3.4,-0.3],
+                                  [-0.3,-0.3,-0.3]]) / 1.0
+                y = cv2.filter2D(y, -1, kernel2)
+        else:
+            # Parâmetros normais para sem zoom
+            clahe = cv2.createCLAHE(clipLimit=1.5, tileGridSize=(4,4))
+            y = clahe.apply(y)
+            
+            # Redução de ruído padrão
+            y = cv2.bilateralFilter(y, d=3, sigmaColor=50, sigmaSpace=50)
+            
+            # Sharpening padrão
+            if apply_sharpen:
+                kernel = np.array([[-0.5,-0.5,-0.5],
+                                 [-0.5, 5,-0.5],
+                                 [-0.5,-0.5,-0.5]]) / 1.0
+                y = cv2.filter2D(y, -1, kernel)
+        
+        # Normalização de iluminação com clipping para evitar valores extremos
+        y = cv2.normalize(y, None, 10, 245, cv2.NORM_MINMAX)
+        
+        # Restaura o canal Y processado
+        ycrcb[:,:,0] = y
+        
+        # Converte de volta para BGR
+        processed = cv2.cvtColor(ycrcb, cv2.COLOR_YCrCb2BGR)
+        
+        return processed
+    except Exception as e:
+        print(f"Erro no pré-processamento: {e}")
+        return frame  # Retorna o frame original em caso de erro
 
 def gen_frames_real_time():
-    global recognized_events
+    global recognized_events, global_zoom_factor, global_threshold_zoom, global_threshold_normal
+    global tracking_cache, last_embedding_time
+    global global_preprocess_with_zoom  # NOVO: usar flag global
     frame_count = 0
+    current_time = time.time()
     
     # Referência local para registros de presença para evitar duplicados na mesma sessão
     session_recognized = set(attendance_registered)
@@ -449,57 +532,156 @@ def gen_frames_real_time():
             
             # Reseta o contador de frames vazios
             frame_count = 0
+            current_time = time.time()
+
+            # --- Aplicar Zoom e Pré-processamento (mantido como está) ---
+            if global_zoom_factor > 1.0:
+                try:
+                    h, w = frame.shape[:2]
+                    if h > 0 and w > 0: # Certificar que o frame tem dimensões válidas
+                        # Calcular o centro do corte
+                        center_x, center_y = w // 2, h // 2
+                        
+                        # Calcular a nova largura e altura da região de corte
+                        crop_w = int(w / global_zoom_factor)
+                        crop_h = int(h / global_zoom_factor)
+                        
+                        # Calcular os pontos de início do corte
+                        x_start = center_x - crop_w // 2
+                        y_start = center_y - crop_h // 2
+                        
+                        # Garantir que os pontos de corte estão dentro dos limites da imagem
+                        x_start = max(0, x_start)
+                        y_start = max(0, y_start)
+                        
+                        # Calcular os pontos finais do corte
+                        x_end = x_start + crop_w
+                        y_end = y_start + crop_h
+                        
+                        # Garantir que os pontos finais não excedam as dimensões da imagem
+                        x_end = min(w, x_end)
+                        y_end = min(h, y_end)
+
+                        # Recortar o frame
+                        cropped_frame = frame[y_start:y_end, x_start:x_end]
+                        
+                        # Redimensionar a região cortada de volta ao tamanho original do frame
+                        if cropped_frame.size > 0:
+                            # NOVO: só aplica pré-processamento se a flag estiver True
+                            if global_preprocess_with_zoom:
+                                processed_frame = preprocess_frame(cropped_frame, apply_sharpen=True)
+                            else:
+                                processed_frame = cropped_frame
+                            frame = cv2.resize(processed_frame, (w, h), interpolation=cv2.INTER_LINEAR)
+                        else:
+                            print("Aviso: Corte do zoom resultou em frame vazio. Usando frame original.")
+                    else:
+                        print("Aviso: Frame inválido para aplicar zoom (dimensões 0).")
+                except Exception as e_zoom:
+                    print(f"Erro ao aplicar zoom e pré-processamento: {e_zoom}")
+            # --- FIM: Aplicar Zoom e Pré-processamento ---
                 
             # Reduz o tamanho da imagem para uma detecção mais rápida
             small_frame = cv2.resize(frame, (0, 0), fx=0.5, fy=0.5, interpolation=cv2.INTER_AREA)
             faces = detect_faces(small_frame)
-            current_time = time.time()
+            
+            # Define o threshold baseado no zoom usando as variáveis globais
+            threshold = global_threshold_zoom if global_zoom_factor > 1.0 else global_threshold_normal
+            
+            # Adiciona uma área para estatísticas abaixo da imagem
+            stats_height = 100
+            stats_frame = np.zeros((stats_height, frame.shape[1], 3), dtype=np.uint8)
+            
+            # Adiciona as estatísticas
+            y_offset = 20
+            cv2.putText(stats_frame, f"Threshold: {threshold:.2f}", (10, y_offset), 
+                       cv2.FONT_HERSHEY_SIMPLEX, 0.6, (255, 255, 255), 1)
+            cv2.putText(stats_frame, f"Zoom: {global_zoom_factor:.1f}x", (10, y_offset + 25), 
+                       cv2.FONT_HERSHEY_SIMPLEX, 0.6, (255, 255, 255), 1)
+            cv2.putText(stats_frame, f"Camera: {camera_manager.current_camera_type.upper()}", (10, y_offset + 50), 
+                       cv2.FONT_HERSHEY_SIMPLEX, 0.6, (255, 255, 255), 1)
+            cv2.putText(stats_frame, f"Faces detectadas: {len(faces) if faces is not None else 0}", (10, y_offset + 75), 
+                       cv2.FONT_HERSHEY_SIMPLEX, 0.6, (255, 255, 255), 1)
+            
+            # Concatena o frame original com o frame de estatísticas
+            combined_frame = np.vstack((frame, stats_frame))
             
             if faces is None or len(faces) == 0:
                 face_cache.clear()
-                cv2.putText(frame, "Aguardando rosto...", (10, 30),
+                tracking_cache.clear()  # Limpa o cache de tracking
+                cv2.putText(combined_frame, "Aguardando rosto...", (10, 30),
                             cv2.FONT_HERSHEY_SIMPLEX, 0.7, (255, 255, 255), 1)
             else:
-                # Ajusta as coordenadas para o tamanho original (fator 2)
+                # Ajusta as coordenadas para o tamanho original
                 faces = [(int(x*2), int(y*2), int(w*2), int(h*2)) for x, y, w, h in faces]
                 faces = faces[:2]  # Processa no máximo 2 faces por frame
+                
+                # Limpa tracking cache antigo
+                tracking_cache = {k: v for k, v in tracking_cache.items() 
+                                if current_time - v['timestamp'] < TRACKING_TIMEOUT}
                 
                 for face in faces:
                     x, y, w, h = face
                     if w < 50 or h < 50:
-                        cv2.rectangle(frame, (x, y), (x+w, y+h), (0, 0, 255), 1)
-                        cv2.putText(frame, "", (x, y-5),
-                                    cv2.FONT_HERSHEY_SIMPLEX, 0.5, (0, 0, 255), 1)
+                        cv2.rectangle(combined_frame, (x, y), (x+w, y+h), (0, 0, 255), 1)
                         continue
                     
-                    # Usa uma chave quantizada para cache de resultados
-                    key = (int(x/10), int(y/10), int(w/10), int(h/10))
-                    if key in face_cache and (current_time - face_cache[key][2] < cache_threshold):
-                        label, is_match, _ = face_cache[key]
-                    else:
-                        try:
-                            aligned_face = align_face(frame, face)
-                            embedding_data = extract_features(aligned_face)
-                            if embedding_data:
-                                embedding = embedding_data[0]["embedding"]
-                                match_name = match_face(embedding, database_cache)
-                                label = match_name if match_name else "Desconhecido"
-                                is_match = bool(match_name)
-                                face_cache[key] = (label, is_match, current_time)
-                            else:
-                                label = "Não reconhecido"
+                    tracking_key = get_tracking_key(face)
+                    face_id = f"{tracking_key[0]}_{tracking_key[1]}"
+                    
+                    # Verifica se a face está sendo trackeada
+                    is_tracked = False
+                    for tracked_key, tracked_data in tracking_cache.items():
+                        if is_same_face(face, tracked_data['face']):
+                            is_tracked = True
+                            tracking_cache[tracked_key]['face'] = face  # Atualiza posição
+                            tracking_cache[tracked_key]['timestamp'] = current_time
+                            label = tracked_data['label']
+                            is_match = tracked_data['is_match']
+                            break
+                    
+                    if not is_tracked:
+                        # Verifica se é hora de extrair novo embedding
+                        should_extract = (face_id not in last_embedding_time or 
+                                        current_time - last_embedding_time[face_id] >= EMBEDDING_INTERVAL)
+                        
+                        if should_extract:
+                            try:
+                                aligned_face = align_face(frame, face)
+                                embedding_data = extract_features(aligned_face)
+                                if embedding_data:
+                                    embedding = embedding_data[0]["embedding"]
+                                    match_name = match_face(embedding, database_cache, threshold=threshold)
+                                    label = match_name if match_name else "Desconhecido"
+                                    is_match = bool(match_name)
+                                    
+                                    # Atualiza o cache de tracking
+                                    tracking_cache[tracking_key] = {
+                                        'face': face,
+                                        'label': label,
+                                        'is_match': is_match,
+                                        'timestamp': current_time
+                                    }
+                                    last_embedding_time[face_id] = current_time
+                                else:
+                                    label = "Não reconhecido"
+                                    is_match = False
+                            except Exception as e:
+                                print(f"Erro ao processar face: {e}")
+                                label = ""
                                 is_match = False
-                        except Exception as e:
-                            print(f"Erro ao processar face: {e}")
-                            label = ""
+                        else:
+                            # Usa o último resultado conhecido
+                            label = "Processando..."
                             is_match = False
                     
+                    # Desenha o retângulo e o label
                     color = (0, 255, 0) if is_match else (0, 0, 255)
-                    cv2.rectangle(frame, (x, y), (x+w, y+h), color, 1)
-                    cv2.putText(frame, label, (x, y-5),
+                    cv2.rectangle(combined_frame, (x, y), (x+w, y+h), color, 1)
+                    cv2.putText(combined_frame, label, (x, y-5),
                                 cv2.FONT_HERSHEY_SIMPLEX, 0.5, color, 1)
                     
-                    # Lógica para disparar o modal de reconhecimento
+                    # Lógica para disparar o modal de reconhecimento (mantida como está)
                     if is_match and label != "Desconhecido":
                         # Verifica se já foi detectado nesta sessão do stream atual
                         if label not in user_detection_times:
@@ -551,15 +733,10 @@ def gen_frames_real_time():
                                 except Exception as e:
                                     print(f"Erro ao registrar presença para {label}: {e}")
             
-            # Adiciona informação de status da câmera atual
-            cv2.putText(frame, f"Camera: {camera_manager.current_camera_type.upper()}", 
-                       (frame.shape[1] - 200, 30), cv2.FONT_HERSHEY_SIMPLEX, 0.6, (0, 255, 255), 2)
-            
-            # Codifica o frame em JPEG com qualidade reduzida para melhor performance
-            _, buffer = cv2.imencode(".jpg", frame, [cv2.IMWRITE_JPEG_QUALITY, 50])
+            # Codifica o frame combinado em JPEG
+            _, buffer = cv2.imencode(".jpg", combined_frame, [cv2.IMWRITE_JPEG_QUALITY, 50])
             frame_bytes = buffer.tobytes()
             
-            # Envia o frame com os headers corretos
             yield (b"--frame\r\n"
                    b"Content-Type: image/jpeg\r\n\r\n" + frame_bytes + b"\r\n")
                    
@@ -570,7 +747,7 @@ def gen_frames_real_time():
         
         # Em caso de erro, envia um frame com mensagem de erro
         try:
-            error_frame = np.zeros((480, 640, 3), np.uint8)
+            error_frame = np.zeros((480 + stats_height, 640, 3), np.uint8)
             cv2.putText(error_frame, "Erro na câmera", (50, 240), cv2.FONT_HERSHEY_SIMPLEX, 1, (0, 0, 255), 2)
             _, buffer = cv2.imencode(".jpg", error_frame)
             frame_bytes = buffer.tobytes()
@@ -2318,6 +2495,146 @@ def check_camera_routes():
             camera_manager.current_camera = camera_manager.local_camera
             camera_manager.current_camera_type = "local"
             camera_manager.consecutive_errors = 0
+
+@app.route('/set_zoom_level', methods=['POST']) # Rota RENOMEADA
+def set_zoom_level_route(): # Função RENOMEADA
+    global global_zoom_factor # Usar a variável global renomeada
+    data = request.get_json()
+    if data and 'zoom_factor' in data:
+        try:
+            new_factor = float(data['zoom_factor'])
+            if new_factor >= 1.0:
+                global_zoom_factor = new_factor
+                print(f"Fator de zoom global definido para: {global_zoom_factor}")
+                return jsonify({"success": True, "zoom_factor": global_zoom_factor})
+            else:
+                global_zoom_factor = 1.0 # Resetar para sem zoom se o fator for inválido
+                print(f"Fator de zoom inválido recebido, resetando para: {global_zoom_factor}")
+                return jsonify({"success": False, "message": "Fator de zoom deve ser >= 1.0", "zoom_factor": global_zoom_factor}), 400
+        except ValueError:
+            return jsonify({"success": False, "message": "Fator de zoom inválido, deve ser um número."}), 400
+    return jsonify({"success": False, "message": "Dados inválidos, 'zoom_factor' esperado."}), 400
+
+@app.route('/toggle_zoom', methods=['POST'])
+def toggle_zoom_route():
+    global zoom_active
+    data = request.get_json()
+    if data and 'zoomed' in data:
+        zoom_active = bool(data['zoomed'])
+        print(f"Zoom active set to: {zoom_active}")
+        return jsonify({"success": True, "zoom_active": zoom_active})
+    return jsonify({"success": False, "message": "Invalid data"}), 400
+
+@app.route('/set_thresholds', methods=['POST'])
+def set_thresholds():
+    """Endpoint para configurar os thresholds de reconhecimento"""
+    global global_threshold_zoom, global_threshold_normal
+    try:
+        data = request.get_json()
+        if not data:
+            return jsonify({"success": False, "message": "Dados inválidos"}), 400
+            
+        zoom_threshold = data.get('zoom_threshold')
+        normal_threshold = data.get('normal_threshold')
+        
+        if zoom_threshold is not None:
+            zoom_threshold = float(zoom_threshold)
+            if 0.5 <= zoom_threshold <= 0.9:
+                global_threshold_zoom = zoom_threshold
+            else:
+                return jsonify({"success": False, "message": "Threshold de zoom deve estar entre 0.5 e 0.9"}), 400
+                
+        if normal_threshold is not None:
+            normal_threshold = float(normal_threshold)
+            if 0.5 <= normal_threshold <= 0.9:
+                global_threshold_normal = normal_threshold
+            else:
+                return jsonify({"success": False, "message": "Threshold normal deve estar entre 0.5 e 0.9"}), 400
+        
+        return jsonify({
+            "success": True,
+            "message": "Thresholds atualizados com sucesso",
+            "current_thresholds": {
+                "zoom": global_threshold_zoom,
+                "normal": global_threshold_normal
+            }
+        })
+    except Exception as e:
+        return jsonify({"success": False, "message": str(e)}), 500
+
+def get_tracking_key(face):
+    """Gera uma chave única para tracking baseada na posição da face"""
+    x, y, w, h = face
+    # Quantiza a posição para criar uma chave mais estável
+    return (int(x/10), int(y/10), int(w/10), int(h/10))
+
+def is_same_face(face1, face2, threshold=30):
+    """Verifica se duas faces são provavelmente a mesma baseado na posição"""
+    x1, y1, w1, h1 = face1
+    x2, y2, w2, h2 = face2
+    
+    # Calcula a distância entre os centros das faces
+    center1 = (x1 + w1/2, y1 + h1/2)
+    center2 = (x2 + w2/2, y2 + h2/2)
+    distance = ((center1[0] - center2[0])**2 + (center1[1] - center2[1])**2)**0.5
+    
+    # Verifica se a diferença de tamanho é aceitável
+    size_diff = abs(w1*h1 - w2*h2) / (w1*h1)
+    
+    return distance < threshold and size_diff < 0.3
+
+# NOVO: Endpoint para ativar/desativar pré-processamento com zoom
+@app.route('/set_preprocess_with_zoom', methods=['POST'])
+def set_preprocess_with_zoom():
+    global global_preprocess_with_zoom
+    try:
+        data = request.get_json()
+        if data and 'enabled' in data:
+            global_preprocess_with_zoom = bool(data['enabled'])
+            print(f"Pré-processamento com zoom {'ativado' if global_preprocess_with_zoom else 'desativado'} pelo frontend.")
+            return jsonify({"success": True, "enabled": global_preprocess_with_zoom})
+        return jsonify({"success": False, "message": "Parâmetro 'enabled' não fornecido."}), 400
+    except Exception as e:
+        print(f"Erro ao definir flag de pré-processamento: {e}")
+        return jsonify({"success": False, "message": str(e)}), 500
+
+# NOVO: Endpoint para alterar thresholds via frontend
+@app.route('/set_thresholds_real_time', methods=['POST'])
+def set_thresholds_real_time():
+    global global_threshold_zoom, global_threshold_normal
+    try:
+        data = request.get_json()
+        if not data:
+            return jsonify({"success": False, "message": "Dados inválidos"}), 400
+        zoom_threshold = data.get('zoom_threshold')
+        normal_threshold = data.get('normal_threshold')
+        changed = False
+        if zoom_threshold is not None:
+            zoom_threshold = float(zoom_threshold)
+            if 0.5 <= zoom_threshold <= 0.9:
+                global_threshold_zoom = zoom_threshold
+                changed = True
+            else:
+                return jsonify({"success": False, "message": "Threshold de zoom deve estar entre 0.5 e 0.9"}), 400
+        if normal_threshold is not None:
+            normal_threshold = float(normal_threshold)
+            if 0.5 <= normal_threshold <= 0.9:
+                global_threshold_normal = normal_threshold
+                changed = True
+            else:
+                return jsonify({"success": False, "message": "Threshold normal deve estar entre 0.5 e 0.9"}), 400
+        if changed:
+            print(f"Thresholds atualizados: zoom={global_threshold_zoom}, normal={global_threshold_normal}")
+        return jsonify({
+            "success": True,
+            "message": "Thresholds atualizados com sucesso",
+            "current_thresholds": {
+                "zoom": global_threshold_zoom,
+                "normal": global_threshold_normal
+            }
+        })
+    except Exception as e:
+        return jsonify({"success": False, "message": str(e)}), 500
 
 if __name__ == "__main__":
     app.run(debug=True)

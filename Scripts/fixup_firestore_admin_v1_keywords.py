@@ -1,6 +1,6 @@
-#!C:\Users\Caio Soares\Documents\Visual Studio 2024\Cursor\lia2\labs-access-control\Scripts\python.exe
+#!C:\Users\Caio Soares\Documents\Visual Studio 2024\Cursor\new-cursor-lia-maio01\labs-access-control\Scripts\python.exe
 # -*- coding: utf-8 -*-
-# Copyright 2024 Google LLC
+# Copyright 2025 Google LLC
 #
 # Licensed under the Apache License, Version 2.0 (the "License");
 # you may not use this file except in compliance with the License.

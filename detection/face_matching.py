@@ -176,7 +176,7 @@ def extract_features(face):
     return embedding
 
 
-def match_face(embedding, database):
+def match_face(embedding, database, threshold=0.6):
     '''The function `match_face` takes an input face embedding and a database of face embeddings, and
     returns the name of the closest matching face in the database if the distance is below a certain
     threshold, otherwise it returns None.
@@ -189,11 +189,14 @@ def match_face(embedding, database):
     database
         The database parameter is a dictionary that contains the embeddings of known faces. The keys of the
     dictionary are the names of the individuals and the values are the corresponding embeddings.
+    threshold
+        The threshold parameter determines the maximum distance allowed for a match. If the distance
+    between embeddings is less than this threshold, the faces are considered a match. Default is 0.6.
     
     Returns
     -------
-        the name of the closest match in the database if the minimum distance is less than 0.50. Otherwise,
-    it returns None.
+        the name of the closest match in the database if the minimum distance is less than the threshold.
+    Otherwise, it returns None.
     
     '''
     min_distance = 100  # Initialize min_distance with a large number
@@ -211,8 +214,8 @@ def match_face(embedding, database):
             min_distance = distance
             match = name
 
-    # If the min_distance is less than a threshold, return the match
-    if min_distance < 0.50:
+    # If the min_distance is less than the threshold, return the match
+    if min_distance < threshold:
         return match
     else:
         return None
