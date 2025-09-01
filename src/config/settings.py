@@ -174,3 +174,13 @@ required_env_vars = [
 missing_vars = [var for var in required_env_vars if not os.getenv(var)]
 if missing_vars:
     raise ValueError(f"Variáveis de ambiente obrigatórias não definidas: {', '.join(missing_vars)}") 
+
+
+# Configurações Anti-Spoofing
+ANTI_SPOOFING_ENABLED = True
+ANTI_SPOOFING_THRESHOLD = 0.5
+ANTI_SPOOFING_QUALITY_THRESHOLD = 0.7
+ANTI_SPOOFING_DEPTH_THRESHOLD = 500
+ANTI_SPOOFING_CONSISTENCY_THRESHOLD = 1000
+ANTI_SPOOFING_LOG_SUSPICIOUS = True
+ANTI_SPOOFING_SAVE_IMAGES = True
