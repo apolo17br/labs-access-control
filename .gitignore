@@ -1,6 +1,10 @@
 #Big folders: libs
 Libs/
+
+#Modelos (arquivos grandes)
 Detection/shape_predictor_68_face_landmarks.dat
+models/
+models/...
 
 # Byte-compiled / optimized / DLL files
 __pycache__/

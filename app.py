@@ -25,6 +25,8 @@ from camera_manager import CameraManager
 import numpy as np
 import time
 import threading
+import time
+import cv2
 
 # Import configurations from the new settings module
 from src.config import settings
@@ -219,9 +221,17 @@ def submit_info():
                     continue # Try next face
 
                 # Extract features from the face
-                embedding_result = extract_features(aligned_face)
-                if embedding_result and embedding_result[0]["embedding"]:
-                    embedding = embedding_result[0]["embedding"]
+                embedding_result, spoofing_info = extract_features(aligned_face, check_spoofing=False)
+                
+                # Verifica se foi detectado spoofing
+                if spoofing_info.get("spoofing_detected", False):
+                    print(f"🚨 SPOOFING DETECTADO para {name}")
+                    print(f"Confidence: {spoofing_info.get('confidence', 0):.2f}")
+                    continue  # Pula esta face e tenta a próxima
+                
+                # CORREÇÃO: embedding_result agora é o embedding direto, não uma lista
+                if embedding_result is not None:
+                    embedding = embedding_result  # ✅ Agora é direto
                     print(f"Embedding extraído com sucesso para {name}")
                     break # Use the first successful embedding
                 else:
@@ -319,6 +329,31 @@ def upload_database(filename):
         print(f"Erro ao fazer upload para o banco de dados: {e}")
         return True, f"Erro ao fazer upload: {str(e)}"
 
+@app.route('/set_anti_spoofing', methods=['POST'])
+def set_anti_spoofing():
+    """Endpoint para configurar anti-spoofing"""
+    try:
+        data = request.get_json()
+        if not data:
+            return jsonify({"success": False, "message": "Dados inválidos"}), 400
+            
+        enabled = data.get('enabled', True)
+        threshold = data.get('threshold', 0.5)
+        
+        # Atualiza configurações
+        from detection.anti_spoofing import anti_spoofing_detector
+        anti_spoofing_detector.enabled = enabled
+        anti_spoofing_detector.liveness_threshold = threshold
+        
+        return jsonify({
+            "success": True,
+            "message": "Configurações anti-spoofing atualizadas",
+            "enabled": enabled,
+            "threshold": threshold
+        })
+    except Exception as e:
+        return jsonify({"success": False, "message": str(e)}), 500
+
 def match_with_database(img, database):
     '''A função "match_with_database" recebe uma imagem e um banco de dados como entrada, detecta faces na
     imagem, alinha e extrai características de cada face, e faz a correspondência com uma face no banco de dados.
@@ -407,10 +442,22 @@ def match_with_database(img, database):
                     print(f"Erro ao salvar face alinhada: {e}")
                     
                 # Extrai características faciais
-                embedding_result = extract_features(aligned_face)
+                embedding_result, spoofing_info = extract_features(aligned_face, check_spoofing=False)
+                
+                if spoofing_info.get("spoofing_detected", False):
+                    print(f"🚨 SPOOFING DETECTADO na face {face_idx+1}")
+                    print(f"Confidence: {spoofing_info.get('confidence', 0):.2f}")
+                    
+                    # Salva imagem suspeita para análise
+                    try:
+                        cv2.imwrite(f"static/recognized/spoofing_detected_{face_idx}.png", aligned_face)
+                    except Exception as e:
+                        print(f"Erro ao salvar imagem de spoofing: {e}")
+                    
+                    continue  # Pula esta face e tenta a próxima
                 
                 if embedding_result:
-                    embedding = embedding_result[0]["embedding"]
+                    embedding = embedding_result
                     print(f"Características extraídas com sucesso: {len(embedding)}")
                     
                     # Tenta encontrar uma correspondência
@@ -648,9 +695,9 @@ def gen_frames_real_time():
                         if should_extract:
                             try:
                                 aligned_face = align_face(frame, face)
-                                embedding_data = extract_features(aligned_face)
+                                embedding_data, spoofing_info = extract_features(aligned_face, check_spoofing=False)
                                 if embedding_data:
-                                    embedding = embedding_data[0]["embedding"]
+                                    embedding = embedding_data
                                     match_name = match_face(embedding, database_cache, threshold=threshold)
                                     label = match_name if match_name else "Desconhecido"
                                     is_match = bool(match_name)
@@ -664,7 +711,7 @@ def gen_frames_real_time():
                                     }
                                     last_embedding_time[face_id] = current_time
                                 else:
-                                    label = "Não reconhecido"
+                                    label = "Nao reconhecido"
                                     is_match = False
                             except Exception as e:
                                 print(f"Erro ao processar face: {e}")
@@ -959,7 +1006,7 @@ def capture():
         # Processa a primeira face detectada
         face = faces[0]
         aligned_face = align_face(image, face)
-        embedding_result = extract_features(aligned_face)
+        embedding_result, spoofing_info = extract_features(aligned_face, check_spoofing=False)
 
         if not embedding_result:
             try:
@@ -1387,8 +1434,7 @@ def video_feed_real_time():
                         'Expires': '0'
                     })
 
-import time
-import cv2
+
 # Variáveis globais para controle dos eventos de reconhecimento
 recognized_events = []  # Lista que armazenará os eventos a serem enviados para o front-end
 
@@ -1852,7 +1898,7 @@ def recapture(student_id):
         # Processa a primeira face detectada
         face = faces[0]
         aligned_face = align_face(image, face)
-        embedding_result = extract_features(aligned_face)
+        embedding_result, spoofing_info = extract_features(aligned_face, check_spoofing=False)
 
         if not embedding_result:
             print("Falha ao extrair características faciais")
@@ -1868,7 +1914,7 @@ def recapture(student_id):
             if int(student_id) < len(students_data):
                 student = students_data[int(student_id)]
                 if student:
-                    student["embeddings"] = embedding_result[0]["embedding"]
+                    student["embeddings"] = embedding_result
                     db.child(f"Students/{student_id}").set(student)
                     student_updated = True
                     print(f"Embeddings atualizados para o estudante ID {student_id} (lista)")
@@ -1876,7 +1922,7 @@ def recapture(student_id):
             if student_id in students_data:
                 student = students_data[student_id]
                 if student:
-                    student["embeddings"] = embedding_result[0]["embedding"]
+                    student["embeddings"] = embedding_result
                     db.child(f"Students/{student_id}").set(student)
                     student_updated = True
                     print(f"Embeddings atualizados para o estudante ID {student_id} (dicionário)")

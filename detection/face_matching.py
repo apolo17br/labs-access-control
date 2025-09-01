@@ -7,6 +7,11 @@ import os
 # import tensorflow as tf
 from scipy.spatial.distance import cosine
 
+from .anti_spoofing import AntiSpoofingDetector
+
+# Inicializar detector anti-spoofing
+anti_spoofing_detector = AntiSpoofingDetector()
+
 # Path to the shape predictor file
 current_dir = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 datFile = os.path.join(current_dir, 'models', 'shape_predictor_68_face_landmarks.dat')
@@ -152,28 +157,76 @@ def align_face(img, face):
 #     return yhat[0]
 
 
-def extract_features(face):
-    '''The function "extract_features" takes a face image as input, converts it to RGB color format, and
-    uses the DeepFace model to predict the embedding of the face.
-    
-    Parameters
-    ----------
-    face
-        The "face" parameter is an image of a face that you want to extract features from. It is expected
-    to be in BGR color format, which is the default color format used by OpenCV.
-    
-    Returns
-    -------
-        the embedding of the face, which is a numerical representation of the face's features.
-
-    '''
-    # Convert the face to RGB color format
-    face_rgb = cv2.cvtColor(face, cv2.COLOR_BGR2RGB)
-
-    # Use the DeepFace model to predict the embedding
-    embedding = DeepFace.represent(face_rgb, model_name="Facenet")
-
-    return embedding
+def extract_features(face, check_spoofing=True):
+    """
+    Extrai características faciais com verificação anti-spoofing opcional
+    """
+    try:
+        # Verificação anti-spoofing rigorosa
+        if check_spoofing:
+            is_real, confidence, details = anti_spoofing_detector.detect_spoofing(face)
+            
+            if not is_real:
+                print(f"🚨 SPOOFING DETECTADO!")
+                print(f"Confidence: {confidence:.3f}")
+                print(f"Detalhes: {details}")
+                return None, {
+                    "spoofing_detected": True,
+                    "confidence": confidence,
+                    "details": details
+                }
+            else:
+                print(f"✅ Face real detectada. Confidence: {confidence:.3f}")
+        
+        # Se passou na verificação anti-spoofing, extrai embeddings
+        face_rgb = cv2.cvtColor(face, cv2.COLOR_BGR2RGB)
+        embedding_result = DeepFace.represent(face_rgb, model_name="Facenet")
+        
+        # CORREÇÃO: Tratamento correto do resultado do DeepFace
+        if not embedding_result:
+            print("Erro: Resultado vazio do DeepFace")
+            return None, {
+                "spoofing_detected": False,
+                "confidence": confidence if check_spoofing else 1.0,
+                "details": {"error": "Empty DeepFace result"}
+            }
+        
+        # DeepFace.represent() retorna uma lista de dicionários
+        if isinstance(embedding_result, list) and len(embedding_result) > 0:
+            # Pega o primeiro resultado da lista
+            first_result = embedding_result[0]
+            if isinstance(first_result, dict) and "embedding" in first_result:
+                embedding = first_result["embedding"]
+            else:
+                print(f"Erro: Formato inesperado do primeiro resultado: {type(first_result)}")
+                return None, {
+                    "spoofing_detected": False,
+                    "confidence": confidence if check_spoofing else 1.0,
+                    "details": {"error": f"Unexpected first result format: {type(first_result)}"}
+                }
+        else:
+            print(f"Erro: Formato inesperado do resultado: {type(embedding_result)}")
+            return None, {
+                "spoofing_detected": False,
+                "confidence": confidence if check_spoofing else 1.0,
+                "details": {"error": f"Unexpected result format: {type(embedding_result)}"}
+            }
+        
+        return embedding, {
+            "spoofing_detected": False,
+            "confidence": confidence if check_spoofing else 1.0,
+            "details": details if check_spoofing else {}
+        }
+        
+    except Exception as e:
+        print(f"Erro ao extrair características faciais: {e}")
+        import traceback
+        print(traceback.format_exc())
+        return None, {
+            "spoofing_detected": False,
+            "confidence": 0.0,
+            "details": {"error": str(e)}
+        }
 
 
 def match_face(embedding, database, threshold=0.6):
