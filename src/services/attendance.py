@@ -1,0 +1,1 @@
+#register_attendance → src/services/attendance.py
