@@ -3,8 +3,18 @@ Libs/
 
 #Modelos (arquivos grandes)
 Detection/shape_predictor_68_face_landmarks.dat
+yolov8n.pt
 models/
 models/...
+
+static/
+static/...
+static/recognized/
+static/recognized/...
+static/images/
+static/images/...
+data/
+data/...
 
 # Byte-compiled / optimized / DLL files
 __pycache__/

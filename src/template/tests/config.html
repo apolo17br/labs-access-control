@@ -1,0 +1,447 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Configurações - Sistema de Reconhecimento Facial</title>
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.1.3/dist/css/bootstrap.min.css" rel="stylesheet">
+    <link href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.0.0/css/all.min.css" rel="stylesheet">
+    <style>
+        .config-header {
+            background: linear-gradient(135deg, #2980b9 0%, #3498db 100%);
+            color: white;
+            border-radius: 15px;
+            padding: 25px;
+            margin-bottom: 20px;
+        }
+        .config-section {
+            background: white;
+            border-radius: 15px;
+            box-shadow: 0 4px 6px rgba(0, 0, 0, 0.1);
+            padding: 25px;
+            margin-bottom: 20px;
+        }
+        .btn-primary {
+            background: linear-gradient(135deg, #2980b9 0%, #3498db 100%);
+            border: none;
+            border-radius: 25px;
+            padding: 10px 30px;
+        }
+        .btn-primary:hover {
+            background: linear-gradient(135deg, #1f5f8b 0%, #2980b9 100%);
+        }
+        .btn-secondary {
+            border-radius: 25px;
+            padding: 10px 30px;
+        }
+        .form-control:focus {
+            border-color: #667eea;
+            box-shadow: 0 0 0 0.2rem rgba(102, 126, 234, 0.25);
+        }
+        .config-item {
+            border-bottom: 1px solid #e9ecef;
+            padding: 15px 0;
+        }
+        .config-item:last-child {
+            border-bottom: none;
+        }
+    </style>
+</head>
+<body>
+    <div class="container-fluid">
+        <div class="row">
+            <div class="col-12">
+                <nav class="navbar navbar-expand-lg navbar-dark" style="background: linear-gradient(135deg, #2c3e50 0%, #34495e 100%); box-shadow: 0 2px 10px rgba(0,0,0,0.1);">
+                    <div class="container-fluid">
+                        <a class="navbar-brand fw-bold" href="/" style="font-size: 1.3rem;">
+                            <i class="fas fa-video me-2"></i> Sistema de Reconhecimento Facial
+                        </a>
+                        <button class="navbar-toggler" type="button" data-bs-toggle="collapse" data-bs-target="#navbarNav">
+                            <span class="navbar-toggler-icon"></span>
+                        </button>
+                        <div class="collapse navbar-collapse" id="navbarNav">
+                            <div class="navbar-nav ms-auto">
+                                <a class="nav-link" href="/">
+                                    <i class="fas fa-home me-1"></i> Início
+                                </a>
+                                <a class="nav-link" href="/tests">
+                                    <i class="fas fa-tachometer-alt me-1"></i> Dashboard
+                                </a>
+                                <div class="nav-item dropdown">
+                                    <a class="nav-link dropdown-toggle" href="#" id="sessionsDropdown" role="button" data-bs-toggle="dropdown" aria-expanded="false">
+                                        <i class="fas fa-list me-1"></i> Sessões
+                                    </a>
+                                    <ul class="dropdown-menu dropdown-menu-end" aria-labelledby="sessionsDropdown" id="sessionsDropdownMenu">
+                                        <li><a class="dropdown-item" href="/tests/sessions"><i class="fas fa-list me-2"></i>Todas as Sessões</a></li>
+                                        <li><hr class="dropdown-divider"></li>
+                                        <li><span class="dropdown-item-text text-muted">Sessões Recentes:</span></li>
+                                        <div id="recentSessionsList">
+                                            <li><span class="dropdown-item-text text-muted">Carregando...</span></li>
+                                        </div>
+                                    </ul>
+                                </div>
+                                <a class="nav-link" href="/tests/ranking">
+                                    <i class="fas fa-trophy me-1"></i> Ranking
+                                </a>
+                            </div>
+                        </div>
+                    </div>
+                </nav>
+            </div>
+        </div>
+
+        <div class="container mt-4">
+            <div class="row">
+                <div class="col-12">
+                    <div class="mb-4">
+                        <h1 class="mb-0">
+                            <i class="fas fa-cog"></i> Configurações do Módulo de Testes
+                        </h1>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Cabeçalho -->
+            <div class="config-header">
+                <div class="row">
+                    <div class="col-md-8">
+                        <h2>Configurações do Sistema</h2>
+                        <p class="mb-0">Gerencie as configurações globais do módulo de testes de reconhecimento facial</p>
+                    </div>
+                    <div class="col-md-4 text-end">
+                        <div class="config-status">
+                            <span class="badge bg-success fs-6 me-2">
+                                <i class="fas fa-check-circle"></i> Módulo Ativo
+                            </span>
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Configurações Atuais -->
+            <div class="config-section">
+                <h5><i class="fas fa-info-circle"></i> Configurações Atuais</h5>
+                
+                {% if config %}
+                <div class="row">
+                    <div class="col-md-6">
+                        <div class="config-item">
+                            <strong>Status do Módulo:</strong>
+                            <span class="badge bg-success ms-2">
+                                {% if config.enabled %}Ativo{% else %}Inativo{% endif %}
+                            </span>
+                        </div>
+                        <div class="config-item">
+                            <strong>Threshold Padrão:</strong>
+                            <span class="ms-2">{{ config.default_threshold or 0.6 }}</span>
+                        </div>
+                        <div class="config-item">
+                            <strong>Zoom Padrão:</strong>
+                            <span class="ms-2">{{ config.default_zoom or 1.0 }}x</span>
+                        </div>
+                    </div>
+                    <div class="col-md-6">
+                        <div class="config-item">
+                            <strong>Tolerância Máxima:</strong>
+                            <span class="ms-2">{{ config.max_tolerance_seconds or 30 }} segundos</span>
+                        </div>
+                        <div class="config-item">
+                            <strong>Limpeza Automática:</strong>
+                            <span class="ms-2">{{ config.auto_cleanup_days or 30 }} dias</span>
+                        </div>
+                        <div class="config-item">
+                            <strong>Extensões Permitidas:</strong>
+                            <span class="ms-2">{{ config.allowed_extensions or 'png, jpg, jpeg' }}</span>
+                        </div>
+                    </div>
+                </div>
+                {% else %}
+                <div class="alert alert-info">
+                    <i class="fas fa-info-circle"></i> Nenhuma configuração encontrada. Usando valores padrão.
+                </div>
+                {% endif %}
+            </div>
+
+            <!-- Configurações do Sistema Principal -->
+            <div class="config-section">
+                <h5><i class="fas fa-sliders-h"></i> Configurações do Sistema Principal</h5>
+                
+                <form id="systemConfigForm">
+                    <div class="row">
+                        <div class="col-md-6">
+                            <div class="mb-3">
+                                <label for="globalThreshold" class="form-label">
+                                    <i class="fas fa-crosshairs"></i> Threshold Global
+                                </label>
+                                <input type="number" class="form-control" id="globalThreshold" 
+                                       value="0.6" min="0.1" max="1.0" step="0.1">
+                                <div class="form-text">Limite de similaridade para reconhecimento (0.1 - 1.0)</div>
+                            </div>
+                        </div>
+                        <div class="col-md-6">
+                            <div class="mb-3">
+                                <label for="globalZoom" class="form-label">
+                                    <i class="fas fa-search-plus"></i> Zoom Global
+                                </label>
+                                <input type="number" class="form-control" id="globalZoom" 
+                                       value="1.0" min="1.0" max="5.0" step="0.1">
+                                <div class="form-text">Fator de zoom para captura (1.0 - 5.0)</div>
+                            </div>
+                        </div>
+                    </div>
+                    
+                    <div class="row">
+                        <div class="col-md-6">
+                            <div class="mb-3">
+                                <label for="thresholdZoom" class="form-label">
+                                    <i class="fas fa-crosshairs"></i> Threshold com Zoom
+                                </label>
+                                <input type="number" class="form-control" id="thresholdZoom" 
+                                       value="0.7" min="0.1" max="1.0" step="0.1">
+                                <div class="form-text">Threshold quando zoom está ativo</div>
+                            </div>
+                        </div>
+                        <div class="col-md-6">
+                            <div class="mb-3">
+                                <label for="thresholdNormal" class="form-label">
+                                    <i class="fas fa-crosshairs"></i> Threshold Normal
+                                </label>
+                                <input type="number" class="form-control" id="thresholdNormal" 
+                                       value="0.6" min="0.1" max="1.0" step="0.1">
+                                <div class="form-text">Threshold quando sem zoom</div>
+                            </div>
+                        </div>
+                    </div>
+                    
+                    <div class="row">
+                        <div class="col-md-6">
+                            <div class="mb-3">
+                                <div class="form-check">
+                                    <input class="form-check-input" type="checkbox" id="preprocessZoom" checked>
+                                    <label class="form-check-label" for="preprocessZoom">
+                                        <i class="fas fa-magic"></i> Pré-processamento com Zoom
+                                    </label>
+                                    <div class="form-text">Aplicar pré-processamento quando zoom estiver ativo</div>
+                                </div>
+                            </div>
+                        </div>
+                        <div class="col-md-6">
+                            <div class="mb-3">
+                                <div class="form-check">
+                                    <input class="form-check-input" type="checkbox" id="antiSpoofing" checked>
+                                    <label class="form-check-label" for="antiSpoofing">
+                                        <i class="fas fa-shield-alt"></i> Anti-Spoofing
+                                    </label>
+                                    <div class="form-text">Ativar detecção de ataques de spoofing</div>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+                </form>
+            </div>
+
+            <!-- Configurações do Módulo de Testes -->
+            <div class="config-section">
+                <h5><i class="fas fa-flask"></i> Configurações do Módulo de Testes</h5>
+                
+                <form id="testModuleConfigForm">
+                    <div class="row">
+                        <div class="col-md-6">
+                            <div class="mb-3">
+                                <label for="defaultThreshold" class="form-label">
+                                    <i class="fas fa-crosshairs"></i> Threshold Padrão para Testes
+                                </label>
+                                <input type="number" class="form-control" id="defaultThreshold" 
+                                       value="{{ config.default_threshold or 0.6 }}" min="0.1" max="1.0" step="0.1">
+                                <div class="form-text">Threshold padrão para novas sessões de teste</div>
+                            </div>
+                        </div>
+                        <div class="col-md-6">
+                            <div class="mb-3">
+                                <label for="defaultZoom" class="form-label">
+                                    <i class="fas fa-search-plus"></i> Zoom Padrão para Testes
+                                </label>
+                                <input type="number" class="form-control" id="defaultZoom" 
+                                       value="{{ config.default_zoom or 1.0 }}" min="1.0" max="5.0" step="0.1">
+                                <div class="form-text">Zoom padrão para novas sessões de teste</div>
+                            </div>
+                        </div>
+                    </div>
+                    
+                    <div class="row">
+                        <div class="col-md-6">
+                            <div class="mb-3">
+                                <label for="maxTolerance" class="form-label">
+                                    <i class="fas fa-clock"></i> Tolerância Máxima (segundos)
+                                </label>
+                                <input type="number" class="form-control" id="maxTolerance" 
+                                       value="{{ config.max_tolerance_seconds or 30 }}" min="1" max="300" step="1">
+                                <div class="form-text">Tempo máximo de tolerância para reconhecimento</div>
+                            </div>
+                        </div>
+                        <div class="col-md-6">
+                            <div class="mb-3">
+                                <label for="autoCleanup" class="form-label">
+                                    <i class="fas fa-trash"></i> Limpeza Automática (dias)
+                                </label>
+                                <input type="number" class="form-control" id="autoCleanup" 
+                                       value="{{ config.auto_cleanup_days or 30 }}" min="1" max="365" step="1">
+                                <div class="form-text">Dias para manter dados antes da limpeza automática</div>
+                            </div>
+                        </div>
+                    </div>
+                    
+                    <div class="row">
+                        <div class="col-md-6">
+                            <div class="mb-3">
+                                <label for="maxFileSize" class="form-label">
+                                    <i class="fas fa-file"></i> Tamanho Máximo de Arquivo (MB)
+                                </label>
+                                <input type="number" class="form-control" id="maxFileSize" 
+                                       value="{{ config.max_file_size_mb or 10 }}" min="1" max="100" step="1">
+                                <div class="form-text">Tamanho máximo para upload de imagens</div>
+                            </div>
+                        </div>
+                        <div class="col-md-6">
+                            <div class="mb-3">
+                                <label for="allowedExtensions" class="form-label">
+                                    <i class="fas fa-file-image"></i> Extensões Permitidas
+                                </label>
+                                <input type="text" class="form-control" id="allowedExtensions" 
+                                       value="{{ config.allowed_extensions or 'png,jpg,jpeg' }}" 
+                                       placeholder="png,jpg,jpeg">
+                                <div class="form-text">Extensões de arquivo permitidas (separadas por vírgula)</div>
+                            </div>
+                        </div>
+                    </div>
+                </form>
+            </div>
+
+            <!-- Ações -->
+            <div class="row">
+                <div class="col-12 text-end">
+                    <button class="btn btn-primary me-2" onclick="saveSystemConfig()">
+                        <i class="fas fa-save"></i> Salvar Configurações do Sistema
+                    </button>
+                    <button class="btn btn-success" onclick="saveTestModuleConfig()">
+                        <i class="fas fa-save"></i> Salvar Configurações do Módulo
+                    </button>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.1.3/dist/js/bootstrap.bundle.min.js"></script>
+    <script>
+        function saveSystemConfig() {
+            const config = {
+                global_threshold: parseFloat(document.getElementById('globalThreshold').value),
+                global_zoom: parseFloat(document.getElementById('globalZoom').value),
+                threshold_zoom: parseFloat(document.getElementById('thresholdZoom').value),
+                threshold_normal: parseFloat(document.getElementById('thresholdNormal').value),
+                preprocess_zoom: document.getElementById('preprocessZoom').checked,
+                anti_spoofing: document.getElementById('antiSpoofing').checked
+            };
+            
+            fetch('/tests/config/system', {
+                method: 'POST',
+                headers: {
+                    'Content-Type': 'application/json',
+                },
+                body: JSON.stringify(config)
+            })
+            .then(response => response.json())
+            .then(data => {
+                if (data.success) {
+                    showAlert('success', 'Configurações do sistema salvas com sucesso!');
+                } else {
+                    showAlert('danger', 'Erro ao salvar configurações: ' + data.message);
+                }
+            })
+            .catch(error => {
+                showAlert('danger', 'Erro ao salvar configurações: ' + error);
+            });
+        }
+        
+        function saveTestModuleConfig() {
+            const config = {
+                default_threshold: parseFloat(document.getElementById('defaultThreshold').value),
+                default_zoom: parseFloat(document.getElementById('defaultZoom').value),
+                max_tolerance_seconds: parseInt(document.getElementById('maxTolerance').value),
+                auto_cleanup_days: parseInt(document.getElementById('autoCleanup').value),
+                max_file_size_mb: parseInt(document.getElementById('maxFileSize').value),
+                allowed_extensions: document.getElementById('allowedExtensions').value
+            };
+            
+            fetch('/tests/config/module', {
+                method: 'POST',
+                headers: {
+                    'Content-Type': 'application/json',
+                },
+                body: JSON.stringify(config)
+            })
+            .then(response => response.json())
+            .then(data => {
+                if (data.success) {
+                    showAlert('success', 'Configurações do módulo salvas com sucesso!');
+                } else {
+                    showAlert('danger', 'Erro ao salvar configurações: ' + data.message);
+                }
+            })
+            .catch(error => {
+                showAlert('danger', 'Erro ao salvar configurações: ' + error);
+            });
+        }
+        
+        function showAlert(type, message) {
+            const alertDiv = document.createElement('div');
+            alertDiv.className = `alert alert-${type} alert-dismissible fade show position-fixed`;
+            alertDiv.style.cssText = 'top: 20px; right: 20px; z-index: 9999; min-width: 300px;';
+            alertDiv.innerHTML = `
+                ${message}
+                <button type="button" class="btn-close" data-bs-dismiss="alert"></button>
+            `;
+            document.body.appendChild(alertDiv);
+            
+            setTimeout(() => {
+                if (alertDiv.parentNode) {
+                    alertDiv.parentNode.removeChild(alertDiv);
+                }
+            }, 5000);
+        }
+        
+        // Carrega sessões recentes no dropdown
+        document.addEventListener('DOMContentLoaded', function() {
+            loadRecentSessions();
+        });
+        
+        function loadRecentSessions() {
+            const recentSessionsList = document.getElementById('recentSessionsList');
+            
+            // Simula carregamento das sessões (você pode implementar uma chamada AJAX real aqui)
+            const sessions = [
+                // Adicione aqui as sessões disponíveis
+            ];
+            
+            if (sessions.length > 0) {
+                recentSessionsList.innerHTML = '';
+                sessions.forEach(session => {
+                    const li = document.createElement('li');
+                    li.innerHTML = `
+                        <a class="dropdown-item" href="/tests/sessions/${session.id}">
+                            <i class="fas fa-clipboard-list me-2"></i>
+                            <div>
+                                <div class="fw-bold">${session.title}</div>
+                                <small class="text-muted">${session.operator}</small>
+                            </div>
+                        </a>
+                    `;
+                    recentSessionsList.appendChild(li);
+                });
+            } else {
+                recentSessionsList.innerHTML = '<li><span class="dropdown-item-text text-muted">Nenhuma sessão encontrada</span></li>';
+            }
+        }
+    </script>
+</body>
+</html>

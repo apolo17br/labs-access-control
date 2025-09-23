@@ -1,0 +1,479 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Dashboard de Testes - Sistema de Reconhecimento Facial</title>
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.1.3/dist/css/bootstrap.min.css" rel="stylesheet">
+    <link href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.0.0/css/all.min.css" rel="stylesheet">
+    <style>
+        .stats-card {
+            background: linear-gradient(135deg, #2980b9 0%, #3498db 100%);
+            color: white;
+            border-radius: 15px;
+            padding: 20px;
+            margin-bottom: 20px;
+            text-align: center;
+            min-height: 120px;
+            display: flex;
+            flex-direction: column;
+            justify-content: center;
+        }
+        .stats-card h3 {
+            font-size: 2rem;
+            font-weight: bold;
+            margin: 0;
+        }
+        .stats-card p {
+            margin: 0;
+            opacity: 0.9;
+            font-size: 0.9rem;
+        }
+        .action-card {
+            background: white;
+            border-radius: 15px;
+            box-shadow: 0 4px 6px rgba(0, 0, 0, 0.1);
+            padding: 20px;
+            margin-bottom: 20px;
+            transition: transform 0.3s ease;
+            height: 100%;
+        }
+        .action-card:hover {
+            transform: translateY(-5px);
+            box-shadow: 0 8px 15px rgba(0, 0, 0, 0.15);
+        }
+        .action-card h5 {
+            color: #2c3e50;
+            margin-bottom: 15px;
+            font-size: 1.1rem;
+        }
+        .action-card p {
+            color: #6c757d;
+            margin-bottom: 20px;
+            font-size: 0.9rem;
+        }
+        .btn-primary {
+            background: linear-gradient(135deg, #2980b9 0%, #3498db 100%);
+            border: none;
+            border-radius: 25px;
+            padding: 8px 20px;
+            font-size: 0.9rem;
+        }
+        .btn-primary:hover {
+            background: linear-gradient(135deg, #1f5f8b 0%, #2980b9 100%);
+        }
+        .session-item {
+            background: white;
+            border-radius: 10px;
+            padding: 15px;
+            margin-bottom: 15px;
+            box-shadow: 0 2px 4px rgba(0, 0, 0, 0.1);
+            border-left: 4px solid #667eea;
+        }
+        .session-title {
+            font-weight: bold;
+            color: #2c3e50;
+            margin-bottom: 5px;
+            font-size: 1rem;
+        }
+        .session-meta {
+            color: #6c757d;
+            font-size: 0.8rem;
+            margin-bottom: 10px;
+        }
+        .session-actions {
+            display: flex;
+            gap: 8px;
+            flex-wrap: wrap;
+        }
+        .btn-sm {
+            padding: 4px 12px;
+            font-size: 0.75rem;
+        }
+        
+        /* Responsividade melhorada */
+        @media (max-width: 768px) {
+            .stats-card h3 {
+                font-size: 1.5rem;
+            }
+            .stats-card p {
+                font-size: 0.8rem;
+            }
+            .action-card {
+                padding: 15px;
+            }
+            .action-card h5 {
+                font-size: 1rem;
+            }
+            .action-card p {
+                font-size: 0.85rem;
+            }
+            .btn-primary, .btn-success, .btn-info, .btn-warning, .btn-secondary {
+                padding: 6px 15px;
+                font-size: 0.8rem;
+            }
+        }
+        
+        @media (max-width: 576px) {
+            .stats-card {
+                padding: 15px;
+                min-height: 100px;
+            }
+            .stats-card h3 {
+                font-size: 1.3rem;
+            }
+            .action-card {
+                padding: 12px;
+            }
+            .session-item {
+                padding: 12px;
+            }
+            .session-actions {
+                gap: 5px;
+            }
+        }
+    </style>
+</head>
+<body>
+    <div class="container-fluid">
+        <div class="row">
+            <div class="col-12">
+                <nav class="navbar navbar-expand-lg navbar-dark" style="background: linear-gradient(135deg, #2c3e50 0%, #34495e 100%); box-shadow: 0 2px 10px rgba(0,0,0,0.1);">
+                    <div class="container-fluid">
+                        <a class="navbar-brand fw-bold" href="/" style="font-size: 1.3rem;">
+                            <i class="fas fa-video me-2"></i> Sistema de Reconhecimento Facial
+                        </a>
+                        <button class="navbar-toggler" type="button" data-bs-toggle="collapse" data-bs-target="#navbarNav">
+                            <span class="navbar-toggler-icon"></span>
+                        </button>
+                        <div class="collapse navbar-collapse" id="navbarNav">
+                            <div class="navbar-nav ms-auto">
+                                <a class="nav-link" href="/">
+                                    <i class="fas fa-home me-1"></i> Início
+                                </a>
+                                <a class="nav-link active fw-bold" href="/tests">
+                                    <i class="fas fa-tachometer-alt me-1"></i> Dashboard
+                                </a>
+                                <div class="nav-item dropdown">
+                                    <a class="nav-link dropdown-toggle" href="#" id="sessionsDropdown" role="button" data-bs-toggle="dropdown" aria-expanded="false">
+                                        <i class="fas fa-list me-1"></i> Sessões
+                                    </a>
+                                    <ul class="dropdown-menu dropdown-menu-end" aria-labelledby="sessionsDropdown" id="sessionsDropdownMenu">
+                                        <li><a class="dropdown-item" href="/tests/sessions"><i class="fas fa-list me-2"></i>Todas as Sessões</a></li>
+                                        <li><hr class="dropdown-divider"></li>
+                                        <li><span class="dropdown-item-text text-muted">Sessões Recentes:</span></li>
+                                        <div id="recentSessionsList">
+                                            <li><span class="dropdown-item-text text-muted">Carregando...</span></li>
+                                        </div>
+                                    </ul>
+                                </div>
+                                <a class="nav-link" href="/tests/ranking">
+                                    <i class="fas fa-trophy me-1"></i> Ranking
+                                </a>
+                            </div>
+                        </div>
+                    </div>
+                </nav>
+            </div>
+        </div>
+
+        <div class="container mt-4">
+            <div class="row">
+                <div class="col-12">
+                    <div class="mb-4">
+                        <h1 class="mb-0">
+                            <i class="fas fa-chart-line"></i> Dashboard de Testes
+                        </h1>
+                        <p class="text-muted mb-0">Módulo de instrumentação e análise de reconhecimento facial</p>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Estatísticas -->
+            <div class="row mb-4">
+                <div class="col-md-3">
+                    <div class="stats-card">
+                        <i class="fas fa-clipboard-list fa-2x mb-2"></i>
+                        <h3>{{ sessions|length }}</h3>
+                        <p>Sessões de Teste</p>
+                    </div>
+                </div>
+                <div class="col-md-3">
+                    <div class="stats-card">
+                        <i class="fas fa-camera fa-2x mb-2"></i>
+                        <h3>{{ metrics.total_attempts }}</h3>
+                        <p>Total de Tentativas</p>
+                    </div>
+                </div>
+                <div class="col-md-3">
+                    <div class="stats-card">
+                        <i class="fas fa-chart-line fa-2x mb-2"></i>
+                        <h3>{{ "%.1f"|format(metrics.success_rate) }}%</h3>
+                        <p>Taxa de Sucesso</p>
+                    </div>
+                </div>
+                <div class="col-md-3">
+                    <div class="stats-card">
+                        <i class="fas fa-clock fa-2x mb-2"></i>
+                        <h3>{{ "%.2f"|format(metrics.avg_processing_time) }}s</h3>
+                        <p>Tempo Médio Total</p>
+                    </div>
+                </div>
+            </div>
+            
+            <!-- Métricas de Tempo -->
+            <div class="row mb-4">
+                <div class="col-md-4">
+                    <div class="stats-card">
+                        <i class="fas fa-search fa-2x mb-2"></i>
+                        <h3>{{ "%.2f"|format(metrics.avg_face_detection_time) }}s</h3>
+                        <p>Tempo Médio Detecção</p>
+                    </div>
+                </div>
+                <div class="col-md-4">
+                    <div class="stats-card">
+                        <i class="fas fa-user-check fa-2x mb-2"></i>
+                        <h3>{{ "%.2f"|format(metrics.avg_recognition_time) }}s</h3>
+                        <p>Tempo Médio Reconhecimento</p>
+                    </div>
+                </div>
+                <div class="col-md-4">
+                    <div class="stats-card">
+                        <i class="fas fa-check-circle fa-2x mb-2"></i>
+                        <h3>{{ metrics.successful_attempts }}</h3>
+                        <p>Sucessos</p>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Ações Rápidas -->
+            <div class="row mb-4">
+                <div class="col-md-3">
+                    <div class="action-card">
+                        <h5><i class="fas fa-plus-circle"></i> Nova Sessão</h5>
+                        <p>Crie uma nova sessão de teste para analisar o desempenho do sistema de reconhecimento facial.</p>
+                        <a href="/tests/sessions/new" class="btn btn-primary">
+                            <i class="fas fa-plus"></i> Criar Sessão
+                        </a>
+                    </div>
+                </div>
+                <div class="col-md-3">
+                    <div class="action-card">
+                        <h5><i class="fas fa-clipboard-list"></i> Gerenciar Sessões</h5>
+                        <p>Visualize e gerencie todas as sessões de teste existentes.</p>
+                        <a href="/tests/sessions" class="btn btn-primary">
+                            <i class="fas fa-list"></i> Ver Sessões
+                        </a>
+                    </div>
+                </div>
+                <div class="col-md-3">
+                    <div class="action-card">
+                        <h5><i class="fas fa-trophy"></i> Ranking</h5>
+                        <p>Compare performance de equipamentos e veja métricas gerais do sistema.</p>
+                        <a href="/tests/ranking" class="btn btn-primary">
+                            <i class="fas fa-trophy"></i> Ver Ranking
+                        </a>
+                    </div>
+                </div>
+                <div class="col-md-3">
+                    <div class="action-card">
+                        <h5><i class="fas fa-cog"></i> Configurações</h5>
+                        <p>Configure parâmetros do sistema e gerencie configurações globais.</p>
+                        <a href="/tests/config" class="btn btn-primary">
+                            <i class="fas fa-cog"></i> Configurar
+                        </a>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Sessões Recentes -->
+            <div class="row">
+                <div class="col-12">
+                    <div class="action-card">
+                        <h5><i class="fas fa-clock"></i> Sessões Recentes</h5>
+                        
+                        {% if sessions %}
+                            {% for session in sessions[:5] %}
+                            <div class="session-item">
+                                <div class="session-title">{{ session.title }}</div>
+                                <div class="session-meta">
+                                    <i class="fas fa-user"></i> {{ session.operator_name }} | 
+                                    <i class="fas fa-calendar"></i> {{ session.started_at }} |
+                                    <i class="fas fa-video"></i> {{ session.camera_model }}
+                                </div>
+                                <div class="session-actions">
+                                    <a href="/tests/sessions/{{ session.id }}" class="btn btn-outline-secondary btn-sm" data-bs-toggle="tooltip" title="Ver Detalhes">
+                                        <i class="fas fa-eye"></i>
+                                    </a>
+                                    <a href="/tests/analysis/{{ session.id }}" class="btn btn-outline-secondary btn-sm" data-bs-toggle="tooltip" title="Análise">
+                                        <i class="fas fa-chart-bar"></i>
+                                    </a>
+                                    <a href="/tests/export/{{ session.id }}" class="btn btn-outline-secondary btn-sm" data-bs-toggle="tooltip" title="Exportar">
+                                        <i class="fas fa-download"></i>
+                                    </a>
+                                    <button class="btn btn-outline-secondary btn-sm" onclick="deleteSession('{{ session.id }}', '{{ session.title }}')" data-bs-toggle="tooltip" title="Excluir">
+                                        <i class="fas fa-trash"></i>
+                                    </button>
+                                </div>
+                            </div>
+                            {% endfor %}
+                            
+                            {% if sessions|length > 5 %}
+                            <div class="text-center mt-3">
+                                <a href="/tests/sessions" class="btn btn-outline-primary">
+                                    <i class="fas fa-list"></i> Ver Todas as Sessões
+                                </a>
+                            </div>
+                            {% endif %}
+                        {% else %}
+                            <div class="text-center py-4">
+                                <i class="fas fa-inbox fa-3x text-muted mb-3"></i>
+                                <h5 class="text-muted">Nenhuma sessão encontrada</h5>
+                                <p class="text-muted">Crie sua primeira sessão de teste para começar a analisar o desempenho do sistema.</p>
+                                <a href="/tests/sessions/new" class="btn btn-primary">
+                                    <i class="fas fa-plus"></i> Criar Primeira Sessão
+                                </a>
+                            </div>
+                        {% endif %}
+                    </div>
+                </div>
+            </div>
+
+
+        </div>
+    </div>
+
+    <!-- Modal de Confirmação de Exclusão -->
+    <div class="modal fade" id="deleteSessionModal" tabindex="-1" aria-labelledby="deleteSessionModalLabel" aria-hidden="true">
+        <div class="modal-dialog">
+            <div class="modal-content">
+                <div class="modal-header bg-danger text-white">
+                    <h5 class="modal-title" id="deleteSessionModalLabel">
+                        <i class="fas fa-exclamation-triangle"></i> Confirmar Exclusão de Sessão
+                    </h5>
+                    <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal" aria-label="Close"></button>
+                </div>
+                <div class="modal-body">
+                    <div class="alert alert-warning" role="alert">
+                        <i class="fas fa-warning"></i> <strong>Atenção!</strong> Esta ação não pode ser desfeita.
+                    </div>
+                    <p>Tem certeza que deseja excluir a sessão <strong id="sessionNameToDelete"></strong>?</p>
+                    <p class="text-muted">Esta ação irá remover:</p>
+                    <ul class="text-muted">
+                        <li>Todos os dados da sessão</li>
+                        <li>Todas as tentativas de reconhecimento</li>
+                        <li>Todas as imagens capturadas</li>
+                        <li>Todos os registros de análise</li>
+                    </ul>
+                </div>
+                <div class="modal-footer">
+                    <button type="button" class="btn btn-secondary" data-bs-dismiss="modal">
+                        <i class="fas fa-times"></i> Cancelar
+                    </button>
+                    <button type="button" class="btn btn-danger" id="confirmDeleteSessionBtn">
+                        <i class="fas fa-trash"></i> Excluir Sessão
+                    </button>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.1.3/dist/js/bootstrap.bundle.min.js"></script>
+    <script>
+        // Carrega sessões recentes no dropdown e inicializa tooltips
+        document.addEventListener('DOMContentLoaded', function() {
+            loadRecentSessions();
+            
+            // Inicializa tooltips
+            var tooltipTriggerList = [].slice.call(document.querySelectorAll('[data-bs-toggle="tooltip"]'));
+            var tooltipList = tooltipTriggerList.map(function (tooltipTriggerEl) {
+                return new bootstrap.Tooltip(tooltipTriggerEl);
+            });
+        });
+
+        let currentSessionIdToDelete = null;
+
+        function deleteSession(sessionId, sessionTitle) {
+            currentSessionIdToDelete = sessionId;
+            document.getElementById('sessionNameToDelete').innerText = sessionTitle;
+            const deleteModal = new bootstrap.Modal(document.getElementById('deleteSessionModal'));
+            deleteModal.show();
+        }
+
+        document.getElementById('confirmDeleteSessionBtn').addEventListener('click', function() {
+            if (currentSessionIdToDelete) {
+                // Mostra loading
+                const btn = this;
+                const originalText = btn.innerHTML;
+                btn.innerHTML = '<i class="fas fa-spinner fa-spin"></i> Excluindo...';
+                btn.disabled = true;
+
+                fetch(`/tests/sessions/${currentSessionIdToDelete}/delete`, {
+                    method: 'POST',
+                    headers: {
+                        'Content-Type': 'application/json',
+                    },
+                    body: JSON.stringify({})
+                })
+                .then(response => response.json())
+                .then(data => {
+                    if (data.success) {
+                        // Mostra mensagem de sucesso
+                        alert('Sessão excluída com sucesso!');
+                        // Recarrega a página
+                        location.reload();
+                    } else {
+                        alert('Erro ao excluir sessão: ' + data.message);
+                    }
+                })
+                .catch(error => {
+                    console.error('Erro:', error);
+                    alert('Erro ao excluir sessão.');
+                })
+                .finally(() => {
+                    // Restaura o botão
+                    btn.innerHTML = originalText;
+                    btn.disabled = false;
+                    // Fecha o modal
+                    const deleteModal = bootstrap.Modal.getInstance(document.getElementById('deleteSessionModal'));
+                    deleteModal.hide();
+                });
+            }
+        });
+        
+        function loadRecentSessions() {
+            const recentSessionsList = document.getElementById('recentSessionsList');
+            
+            // Usa os dados das sessões já disponíveis no template
+            const sessions = [
+                {% for session in sessions[:5] %}
+                {
+                    id: '{{ session.id }}',
+                    title: '{{ session.title or "Sessão sem título" }}',
+                    operator_name: '{{ session.operator_name or "N/A" }}'
+                }{% if not loop.last %},{% endif %}
+                {% endfor %}
+            ];
+            
+            if (sessions.length > 0) {
+                recentSessionsList.innerHTML = '';
+                sessions.forEach(session => {
+                    const li = document.createElement('li');
+                    li.innerHTML = `
+                        <a class="dropdown-item" href="/tests/sessions/${session.id}">
+                            <i class="fas fa-clipboard-list me-2"></i>
+                            <div>
+                                <div class="fw-bold">${session.title}</div>
+                                <small class="text-muted">${session.operator_name}</small>
+                            </div>
+                        </a>
+                    `;
+                    recentSessionsList.appendChild(li);
+                });
+            } else {
+                recentSessionsList.innerHTML = '<li><span class="dropdown-item-text text-muted">Nenhuma sessão encontrada</span></li>';
+            }
+        }
+    </script>
+</body>
+</html>

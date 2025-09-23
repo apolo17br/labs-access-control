@@ -244,7 +244,7 @@ def match_face(embedding, database, threshold=0.6):
     dictionary are the names of the individuals and the values are the corresponding embeddings.
     threshold
         The threshold parameter determines the maximum distance allowed for a match. If the distance
-    between embeddings is less than this threshold, the faces are considered a match. Default is 0.6.
+        between embeddings is less than this threshold, the faces are considered a match. Default is 0.6.
     
     Returns
     -------
@@ -272,3 +272,51 @@ def match_face(embedding, database, threshold=0.6):
         return match
     else:
         return None
+
+def match_face_with_score(embedding, database, threshold=0.6):
+    '''The function `match_face_with_score` takes an input face embedding and a database of face embeddings, and
+    returns both the name of the closest matching face and the similarity score if the distance is below a certain
+    threshold, otherwise it returns None and 0.0.
+    
+    Parameters
+    ----------
+    embedding
+        The embedding parameter is a numerical representation of a face. It is typically a vector of
+    numbers that captures the unique features of a face.
+    database
+        The database parameter is a dictionary that contains the embeddings of known faces. The keys of the
+    dictionary are the names of the individuals and the values are the corresponding embeddings.
+    threshold
+        The threshold parameter determines the maximum distance allowed for a match. If the distance
+        between embeddings is less than this threshold, the faces are considered a match. Default is 0.6.
+    
+    Returns
+    -------
+        tuple: (match_name, similarity_score) where match_name is the name of the closest match if found,
+        otherwise None, and similarity_score is the similarity score (1 - distance) if found, otherwise 0.0.
+    
+    '''
+    min_distance = 100  # Initialize min_distance with a large number
+    match = None  # Initialize match with None
+
+    # Loop over all faces in the database
+    for name, db_embedding in database.items():
+        # Calculate the cosine distance between the input
+        # embedding and the database embedding
+        distance = cosine(embedding, db_embedding)
+
+        # If the distance is less than the min_distance, update
+        # the min_distance and match
+        if distance < min_distance:
+            min_distance = distance
+            match = name
+
+    # If the min_distance is less than the threshold, return the match and score
+    if min_distance < threshold:
+        # Convert distance to similarity score (1 - distance)
+        # Distance ranges from 0 to 2, so similarity ranges from 1 to -1
+        # We normalize it to 0-1 range: (1 - distance) / 2 + 0.5
+        similarity_score = max(0.0, min(1.0, (1 - min_distance) / 2 + 0.5))
+        return match, similarity_score
+    else:
+        return None, 0.0

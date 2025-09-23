@@ -1,0 +1,701 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Análise de Sessão - Sistema de Reconhecimento Facial</title>
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.1.3/dist/css/bootstrap.min.css" rel="stylesheet">
+    <link href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.0.0/css/all.min.css" rel="stylesheet">
+    <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+    <style>
+        .analysis-header {
+            background: linear-gradient(135deg, #2980b9 0%, #3498db 100%);
+            color: white;
+            border-radius: 15px;
+            padding: 25px;
+            margin-bottom: 20px;
+        }
+        .metric-card {
+            background: white;
+            border-radius: 15px;
+            box-shadow: 0 4px 6px rgba(0, 0, 0, 0.1);
+            padding: 25px;
+            margin-bottom: 20px;
+            text-align: center;
+        }
+        .metric-value {
+            font-size: 2.5rem;
+            font-weight: bold;
+            color: #2c3e50;
+        }
+        .metric-label {
+            color: #6c757d;
+            font-size: 1.1rem;
+        }
+        .btn-primary {
+            background: linear-gradient(135deg, #2980b9 0%, #3498db 100%);
+            border: none;
+            border-radius: 25px;
+            padding: 10px 30px;
+        }
+        .btn-primary:hover {
+            background: linear-gradient(135deg, #1f5f8b 0%, #2980b9 100%);
+        }
+        .progress {
+            height: 25px;
+            border-radius: 15px;
+        }
+        .progress-bar {
+            border-radius: 15px;
+        }
+    </style>
+</head>
+<body>
+    <div class="container-fluid">
+        <div class="row">
+            <div class="col-12">
+                <nav class="navbar navbar-expand-lg navbar-dark" style="background: linear-gradient(135deg, #2c3e50 0%, #34495e 100%); box-shadow: 0 2px 10px rgba(0,0,0,0.1);">
+                    <div class="container-fluid">
+                        <a class="navbar-brand fw-bold" href="/" style="font-size: 1.3rem;">
+                            <i class="fas fa-video me-2"></i> Sistema de Reconhecimento Facial
+                        </a>
+                        <button class="navbar-toggler" type="button" data-bs-toggle="collapse" data-bs-target="#navbarNav">
+                            <span class="navbar-toggler-icon"></span>
+                        </button>
+                        <div class="collapse navbar-collapse" id="navbarNav">
+                            <div class="navbar-nav ms-auto">
+                                <a class="nav-link" href="/">
+                                    <i class="fas fa-home me-1"></i> Início
+                                </a>
+                                <a class="nav-link" href="/tests">
+                                    <i class="fas fa-tachometer-alt me-1"></i> Dashboard
+                                </a>
+                                <div class="nav-item dropdown">
+                                    <a class="nav-link dropdown-toggle" href="#" id="sessionsDropdown" role="button" data-bs-toggle="dropdown" aria-expanded="false">
+                                        <i class="fas fa-list me-1"></i> Sessões
+                                    </a>
+                                    <ul class="dropdown-menu dropdown-menu-end" aria-labelledby="sessionsDropdown" id="sessionsDropdownMenu">
+                                        <li><a class="dropdown-item" href="/tests/sessions"><i class="fas fa-list me-2"></i>Todas as Sessões</a></li>
+                                        <li><hr class="dropdown-divider"></li>
+                                        <li><span class="dropdown-item-text text-muted">Sessões Recentes:</span></li>
+                                        <div id="recentSessionsList">
+                                            <li><span class="dropdown-item-text text-muted">Carregando...</span></li>
+                                        </div>
+                                    </ul>
+                                </div>
+                                <a class="nav-link" href="/tests/ranking">
+                                    <i class="fas fa-trophy me-1"></i> Ranking
+                                </a>
+                            </div>
+                        </div>
+                    </div>
+                </nav>
+            </div>
+        </div>
+
+        <div class="container mt-4">
+            <div class="row">
+                <div class="col-12">
+                    <div class="mb-4">
+                        <div class="d-flex align-items-center">
+                            <a href="/tests/sessions/{{ session_id }}" class="btn btn-outline-secondary me-3" data-bs-toggle="tooltip" title="Voltar para Detalhes da Sessão">
+                                <i class="fas fa-arrow-left"></i>
+                            </a>
+                            <h1 class="mb-0">
+                                <i class="fas fa-chart-bar"></i> Análise de Sessão
+                            </h1>
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Cabeçalho da Análise -->
+            <div class="analysis-header">
+                <div class="row">
+                    <div class="col-md-8">
+                        <h2>{{ session.title or 'Sessão sem título' }}</h2>
+                        <p class="mb-0">{{ session.description or 'Sem descrição' }}</p>
+                    </div>
+                    <div class="col-md-4 text-end">
+                        <div class="session-info">
+                            <p><strong>ID:</strong> {{ session_id }}</p>
+                            <p><strong>Operador:</strong> {{ session.operator_name or 'Não informado' }}</p>
+                            <p><strong>Iniciada:</strong> {{ session.started_at or 'Não informado' }}</p>
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Métricas Principais -->
+            <div class="row mb-4">
+                <div class="col-md-3">
+                    <div class="metric-card" data-bs-toggle="tooltip" data-bs-placement="top" title="Número total de tentativas de reconhecimento realizadas nesta sessão">
+                        <div class="metric-value">{{ metrics.total_attempts }}</div>
+                        <div class="metric-label">Total de Tentativas <i class="fas fa-info-circle text-muted"></i></div>
+                    </div>
+                </div>
+                <div class="col-md-3">
+                    <div class="metric-card" data-bs-toggle="tooltip" data-bs-placement="top" title="Proporção de predições corretas (TP + TN) / Total. Mede a eficácia geral do sistema">
+                        <div class="metric-value text-success">{{ "%.1f"|format(metrics.accuracy * 100) }}%</div>
+                        <div class="metric-label">Acurácia <i class="fas fa-info-circle text-muted"></i></div>
+                    </div>
+                </div>
+                <div class="col-md-3">
+                    <div class="metric-card" data-bs-toggle="tooltip" data-bs-placement="top" title="Proporção de predições positivas que foram corretas. TP / (TP + FP). Mede a confiabilidade das aceitações">
+                        <div class="metric-value text-info">{{ "%.1f"|format(metrics.precision * 100) }}%</div>
+                        <div class="metric-label">Precisão <i class="fas fa-info-circle text-muted"></i></div>
+                    </div>
+                </div>
+                <div class="col-md-3">
+                    <div class="metric-card" data-bs-toggle="tooltip" data-bs-placement="top" title="Proporção de casos positivos reais que foram identificados. TP / (TP + FN). Mede a capacidade de detectar usuários genuínos">
+                        <div class="metric-value text-warning">{{ "%.1f"|format(metrics.recall * 100) }}%</div>
+                        <div class="metric-label">Recall <i class="fas fa-info-circle text-muted"></i></div>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Métricas Secundárias -->
+            <div class="row mb-4">
+                <div class="col-md-3">
+                    <div class="metric-card" data-bs-toggle="tooltip" data-bs-placement="top" title="Média harmônica entre Precisão e Recall. 2 × (Precisão × Recall) / (Precisão + Recall). Mede o equilíbrio entre precisão e recall">
+                        <div class="metric-value text-primary">{{ "%.1f"|format(metrics.f1_score * 100) }}%</div>
+                        <div class="metric-label">F1-Score <i class="fas fa-info-circle text-muted"></i></div>
+                    </div>
+                </div>
+                <div class="col-md-3">
+                    <div class="metric-card" data-bs-toggle="tooltip" data-bs-placement="top" title="False Match Rate: Taxa de falsos positivos. FP / (FP + TN). Mede a frequência de aceitações incorretas">
+                        <div class="metric-value text-danger">{{ "%.1f"|format(metrics.fmr * 100) }}%</div>
+                        <div class="metric-label">FMR <i class="fas fa-info-circle text-muted"></i></div>
+                    </div>
+                </div>
+                <div class="col-md-3">
+                    <div class="metric-card" data-bs-toggle="tooltip" data-bs-placement="top" title="False Non-Match Rate: Taxa de falsos negativos. FN / (FN + TP). Mede a frequência de rejeições incorretas">
+                        <div class="metric-value text-danger">{{ "%.1f"|format(metrics.fnmr * 100) }}%</div>
+                        <div class="metric-label">FNMR <i class="fas fa-info-circle text-muted"></i></div>
+                    </div>
+                </div>
+                <div class="col-md-3">
+                    <div class="metric-card" data-bs-toggle="tooltip" data-bs-placement="top" title="Equal Error Rate: Taxa de erro igual. (FMR + FNMR) / 2. Ponto onde FMR e FNMR são iguais. Quanto menor, melhor">
+                        <div class="metric-value text-secondary">{{ "%.1f"|format(metrics.eer * 100) }}%</div>
+                        <div class="metric-label">EER <i class="fas fa-info-circle text-muted"></i></div>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Matriz de Confusão -->
+            <div class="row mb-4">
+                <div class="col-12">
+                    <div class="metric-card">
+                        <h5><i class="fas fa-table"></i> Matriz de Confusão</h5>
+                        <div class="row">
+                            <div class="col-md-6">
+                                <table class="table table-bordered">
+                                    <thead>
+                                        <tr>
+                                            <th></th>
+                                            <th>Predito: Aceito</th>
+                                            <th>Predito: Rejeitado</th>
+                                        </tr>
+                                    </thead>
+                                    <tbody>
+                                        <tr>
+                                            <th>Real: Genuíno</th>
+                                            <td class="table-success" data-bs-toggle="tooltip" title="True Positive: Usuário genuíno corretamente aceito">{{ metrics.tp }} (TP)</td>
+                                            <td class="table-danger" data-bs-toggle="tooltip" title="False Negative: Usuário genuíno incorretamente rejeitado">{{ metrics.fn }} (FN)</td>
+                                        </tr>
+                                        <tr>
+                                            <th>Real: Impostor</th>
+                                            <td class="table-danger" data-bs-toggle="tooltip" title="False Positive: Impostor incorretamente aceito">{{ metrics.fp }} (FP)</td>
+                                            <td class="table-success" data-bs-toggle="tooltip" title="True Negative: Impostor corretamente rejeitado">{{ metrics.tn }} (TN)</td>
+                                        </tr>
+                                    </tbody>
+                                </table>
+                            </div>
+                            <div class="col-md-6">
+                                <div class="chart-container" style="position: relative; height: 300px;">
+                                    <canvas id="confusionMatrixChart"></canvas>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Métricas de Tempo -->
+            <div class="row mb-4">
+                <div class="col-md-4">
+                    <div class="metric-card" data-bs-toggle="tooltip" data-bs-placement="top" title="Tempo médio total desde a captura até a decisão final">
+                        <div class="metric-value text-primary">{{ "%.2f"|format(metrics.avg_processing_time) }}s</div>
+                        <div class="metric-label">Tempo Médio Total <i class="fas fa-info-circle text-muted"></i></div>
+                    </div>
+                </div>
+                <div class="col-md-4">
+                    <div class="metric-card" data-bs-toggle="tooltip" data-bs-placement="top" title="Tempo médio para detectar uma face na imagem capturada">
+                        <div class="metric-value text-success">{{ "%.2f"|format(metrics.avg_face_detection_time) }}s</div>
+                        <div class="metric-label">Tempo Médio Detecção <i class="fas fa-info-circle text-muted"></i></div>
+                    </div>
+                </div>
+                <div class="col-md-4">
+                    <div class="metric-card" data-bs-toggle="tooltip" data-bs-placement="top" title="Tempo médio para identificar o usuário após detectar a face">
+                        <div class="metric-value text-warning">{{ "%.2f"|format(metrics.avg_recognition_time) }}s</div>
+                        <div class="metric-label">Tempo Médio Reconhecimento <i class="fas fa-info-circle text-muted"></i></div>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Gráficos de Tempo -->
+            <div class="row mb-4">
+                <div class="col-12">
+                    <div class="metric-card">
+                        <h5><i class="fas fa-clock"></i> Análise Temporal de Performance</h5>
+                        <div class="chart-container" style="position: relative; height: 400px;">
+                            <canvas id="timeSeriesChart"></canvas>
+                        </div>
+                        <p class="text-muted mt-2">
+                            <strong>Evolução dos tempos de processamento ao longo das tentativas</strong>
+                        </p>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Gráficos de Performance -->
+            <div class="row mb-4">
+                <div class="col-md-6">
+                    <div class="metric-card">
+                        <h5><i class="fas fa-chart-pie"></i> Distribuição de Resultados</h5>
+                        <div class="chart-container" style="position: relative; height: 300px;">
+                            <canvas id="resultsChart"></canvas>
+                        </div>
+                    </div>
+                </div>
+                <div class="col-md-6">
+                    <div class="metric-card">
+                        <h5><i class="fas fa-chart-bar"></i> Métricas de Performance</h5>
+                        <div class="chart-container" style="position: relative; height: 300px;">
+                            <canvas id="metricsChart"></canvas>
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Gráfico ROC -->
+            <div class="row mb-4">
+                <div class="col-12">
+                    <div class="metric-card">
+                        <h5><i class="fas fa-chart-line"></i> Análise ROC</h5>
+                        <div class="chart-container" style="position: relative; height: 400px;">
+                            <canvas id="rocChart"></canvas>
+                        </div>
+                        <p class="text-muted mt-2">
+                            <strong>EER:</strong> {{ "%.1f"|format(metrics.eer * 100) }}% | 
+                            <strong>FMR:</strong> {{ "%.1f"|format(metrics.fmr * 100) }}% | 
+                            <strong>FNMR:</strong> {{ "%.1f"|format(metrics.fnmr * 100) }}%
+                        </p>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Informações da Sessão -->
+            <div class="row mb-4">
+                <div class="col-md-6">
+                    <div class="metric-card">
+                        <h5><i class="fas fa-camera"></i> Configurações de Hardware</h5>
+                        <table class="table table-borderless">
+                            <tr>
+                                <td><strong>Câmera:</strong></td>
+                                <td>{{ session.camera_model or 'N/A' }}</td>
+                            </tr>
+                            <tr>
+                                <td><strong>Rede:</strong></td>
+                                <td>{{ session.network_type or 'N/A' }}</td>
+                            </tr>
+                            <tr>
+                                <td><strong>Pose:</strong></td>
+                                <td>{{ session.pose_type or 'N/A' }}</td>
+                            </tr>
+                            <tr>
+                                <td><strong>Fundo:</strong></td>
+                                <td>{{ session.background_type or 'N/A' }}</td>
+                            </tr>
+                        </table>
+                    </div>
+                </div>
+                <div class="col-md-6">
+                    <div class="metric-card">
+                        <h5><i class="fas fa-cogs"></i> Configurações de Teste</h5>
+                        <table class="table table-borderless">
+                            <tr>
+                                <td><strong>Threshold:</strong></td>
+                                <td>{{ session.default_threshold or 0.6 }}</td>
+                            </tr>
+                            <tr>
+                                <td><strong>Zoom:</strong></td>
+                                <td>{{ session.default_zoom or 1.0 }}x</td>
+                            </tr>
+                            <tr>
+                                <td><strong>Status:</strong></td>
+                                <td>
+                                    {% if session.ended_at %}
+                                        <span class="badge bg-warning">Finalizada</span>
+                                    {% else %}
+                                        <span class="badge bg-success">Ativa</span>
+                                    {% endif %}
+                                </td>
+                            </tr>
+                        </table>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Recomendações -->
+            <div class="row mb-4">
+                <div class="col-12">
+                    <div class="metric-card">
+                        <h5><i class="fas fa-lightbulb"></i> Recomendações</h5>
+                        {% if metrics.total_attempts == 0 %}
+                            <div class="alert alert-info">
+                                <i class="fas fa-info-circle"></i> Nenhuma tentativa registrada ainda. Capture alguns frames para começar a análise.
+                            </div>
+                        {% elif metrics.success_rate >= 0.8 %}
+                            <div class="alert alert-success">
+                                <i class="fas fa-check-circle"></i> Excelente performance! A taxa de sucesso está acima de 80%.
+                            </div>
+                        {% elif metrics.success_rate >= 0.6 %}
+                            <div class="alert alert-warning">
+                                <i class="fas fa-exclamation-triangle"></i> Performance moderada. Considere ajustar o threshold ou melhorar as condições de captura.
+                            </div>
+                        {% else %}
+                            <div class="alert alert-danger">
+                                <i class="fas fa-exclamation-circle"></i> Performance baixa. Recomenda-se revisar as configurações e condições de teste.
+                            </div>
+                        {% endif %}
+                        
+                        {% if metrics.total_attempts > 0 %}
+                            <div class="row">
+                                <div class="col-md-6">
+                                    <h6>Sugestões de Melhoria:</h6>
+                                    <ul>
+                                        {% if metrics.success_rate < 0.8 %}
+                                            <li>Ajustar threshold para um valor mais baixo</li>
+                                            <li>Melhorar iluminação do ambiente</li>
+                                            <li>Verificar posicionamento da câmera</li>
+                                        {% endif %}
+                                        <li>Realizar mais tentativas para melhorar a confiabilidade</li>
+                                        <li>Testar diferentes poses e ângulos</li>
+                                    </ul>
+                                </div>
+                                <div class="col-md-6">
+                                    <h6>Próximos Passos:</h6>
+                                    <ul>
+                                        <li>Exportar dados para análise detalhada</li>
+                                        <li>Comparar com outras sessões</li>
+                                        <li>Documentar observações na auditoria</li>
+                                        <li>Testar diferentes configurações</li>
+                                    </ul>
+                                </div>
+                            </div>
+                        {% endif %}
+                    </div>
+                </div>
+            </div>
+
+            <!-- Botões de Ação -->
+            <div class="row">
+                <div class="col-12">
+                    <div class="d-flex justify-content-between">
+                        <a href="/tests/sessions/{{ session_id }}" class="btn btn-outline-secondary">
+                            <i class="fas fa-arrow-left"></i> Voltar para Detalhes
+                        </a>
+                        <div>
+                            <a href="/tests/export/{{ session_id }}" class="btn btn-primary">
+                                <i class="fas fa-download"></i> Exportar Dados
+                            </a>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.1.3/dist/js/bootstrap.bundle.min.js"></script>
+    <script>
+        // Inicializa tooltips
+        document.addEventListener('DOMContentLoaded', function() {
+            var tooltipTriggerList = [].slice.call(document.querySelectorAll('[data-bs-toggle="tooltip"]'));
+            var tooltipList = tooltipTriggerList.map(function (tooltipTriggerEl) {
+                return new bootstrap.Tooltip(tooltipTriggerEl);
+            });
+            
+            // Carrega sessões recentes no dropdown
+            loadRecentSessions();
+        });
+        
+        function loadRecentSessions() {
+            const recentSessionsList = document.getElementById('recentSessionsList');
+            
+            // Simula carregamento das sessões (você pode implementar uma chamada AJAX real aqui)
+            const sessions = [
+                // Adicione aqui as sessões disponíveis
+            ];
+            
+            if (sessions.length > 0) {
+                recentSessionsList.innerHTML = '';
+                sessions.forEach(session => {
+                    const li = document.createElement('li');
+                    li.innerHTML = `
+                        <a class="dropdown-item" href="/tests/sessions/${session.id}">
+                            <i class="fas fa-clipboard-list me-2"></i>
+                            <div>
+                                <div class="fw-bold">${session.title}</div>
+                                <small class="text-muted">${session.operator}</small>
+                            </div>
+                        </a>
+                    `;
+                    recentSessionsList.appendChild(li);
+                });
+            } else {
+                recentSessionsList.innerHTML = '<li><span class="dropdown-item-text text-muted">Nenhuma sessão encontrada</span></li>';
+            }
+        }
+        // Dados das métricas
+        const metrics = {
+            total_attempts: {{ metrics.total_attempts }},
+            accuracy: {{ metrics.accuracy }},
+            precision: {{ metrics.precision }},
+            recall: {{ metrics.recall }},
+            f1_score: {{ metrics.f1_score }},
+            fmr: {{ metrics.fmr }},
+            fnmr: {{ metrics.fnmr }},
+            eer: {{ metrics.eer }},
+            tp: {{ metrics.tp }},
+            fp: {{ metrics.fp }},
+            tn: {{ metrics.tn }},
+            fn: {{ metrics.fn }}
+        };
+
+        // Gráfico de Distribuição de Resultados
+        const resultsCtx = document.getElementById('resultsChart').getContext('2d');
+        new Chart(resultsCtx, {
+            type: 'doughnut',
+            data: {
+                labels: ['True Positives', 'True Negatives', 'False Positives', 'False Negatives'],
+                datasets: [{
+                    data: [metrics.tp, metrics.tn, metrics.fp, metrics.fn],
+                    backgroundColor: [
+                        '#28a745', // Verde para TP
+                        '#17a2b8', // Azul para TN
+                        '#dc3545', // Vermelho para FP
+                        '#ffc107'  // Amarelo para FN
+                    ],
+                    borderWidth: 2,
+                    borderColor: '#fff'
+                }]
+            },
+            options: {
+                responsive: true,
+                maintainAspectRatio: false,
+                plugins: {
+                    legend: {
+                        position: 'bottom'
+                    }
+                }
+            }
+        });
+
+        // Gráfico de Métricas de Performance
+        const metricsCtx = document.getElementById('metricsChart').getContext('2d');
+        new Chart(metricsCtx, {
+            type: 'bar',
+            data: {
+                labels: ['Acurácia', 'Precisão', 'Recall', 'F1-Score'],
+                datasets: [{
+                    label: 'Performance (%)',
+                    data: [
+                        metrics.accuracy * 100,
+                        metrics.precision * 100,
+                        metrics.recall * 100,
+                        metrics.f1_score * 100
+                    ],
+                    backgroundColor: [
+                        '#28a745',
+                        '#17a2b8',
+                        '#ffc107',
+                        '#6f42c1'
+                    ],
+                    borderWidth: 1,
+                    borderColor: '#fff'
+                }]
+            },
+            options: {
+                responsive: true,
+                maintainAspectRatio: false,
+                scales: {
+                    y: {
+                        beginAtZero: true,
+                        max: 100,
+                        ticks: {
+                            callback: function(value) {
+                                return value + '%';
+                            }
+                        }
+                    }
+                },
+                plugins: {
+                    legend: {
+                        display: false
+                    }
+                }
+            }
+        });
+
+        // Gráfico ROC
+        const rocCtx = document.getElementById('rocChart').getContext('2d');
+        new Chart(rocCtx, {
+            type: 'line',
+            data: {
+                labels: ['0%', '25%', '50%', '75%', '100%'],
+                datasets: [{
+                    label: 'ROC Curve',
+                    data: [0, 0.25, 0.5, 0.75, 1],
+                    borderColor: '#667eea',
+                    backgroundColor: 'rgba(102, 126, 234, 0.1)',
+                    fill: true,
+                    tension: 0.4
+                }, {
+                    label: 'Random Classifier',
+                    data: [0, 0.25, 0.5, 0.75, 1],
+                    borderColor: '#dc3545',
+                    borderDash: [5, 5],
+                    fill: false
+                }]
+            },
+            options: {
+                responsive: true,
+                maintainAspectRatio: false,
+                scales: {
+                    x: {
+                        title: {
+                            display: true,
+                            text: 'False Positive Rate (FMR)'
+                        }
+                    },
+                    y: {
+                        title: {
+                            display: true,
+                            text: 'True Positive Rate (1-FNMR)'
+                        }
+                    }
+                },
+                plugins: {
+                    legend: {
+                        position: 'top'
+                    }
+                }
+            }
+        });
+
+        // Gráfico da Matriz de Confusão
+        const confusionCtx = document.getElementById('confusionMatrixChart').getContext('2d');
+        new Chart(confusionCtx, {
+            type: 'bar',
+            data: {
+                labels: ['TP', 'TN', 'FP', 'FN'],
+                datasets: [{
+                    label: 'Contagem',
+                    data: [metrics.tp, metrics.tn, metrics.fp, metrics.fn],
+                    backgroundColor: [
+                        '#28a745', // Verde para TP
+                        '#17a2b8', // Azul para TN
+                        '#dc3545', // Vermelho para FP
+                        '#ffc107'  // Amarelo para FN
+                    ],
+                    borderWidth: 1,
+                    borderColor: '#fff'
+                }]
+            },
+            options: {
+                responsive: true,
+                maintainAspectRatio: false,
+                plugins: {
+                    legend: {
+                        display: false
+                    }
+                },
+                scales: {
+                    y: {
+                        beginAtZero: true
+                    }
+                }
+            }
+        });
+
+        // Gráfico de Série Temporal
+        const timeSeriesCtx = document.getElementById('timeSeriesChart').getContext('2d');
+        const timeSeriesChart = new Chart(timeSeriesCtx, {
+            type: 'line',
+            data: {
+                labels: {{ metrics.time_data.attempt_numbers|tojson }},
+                datasets: [
+                    {
+                        label: 'Tempo Total (s)',
+                        data: {{ metrics.time_data.processing_times|tojson }},
+                        borderColor: 'rgb(75, 192, 192)',
+                        backgroundColor: 'rgba(75, 192, 192, 0.1)',
+                        tension: 0.1,
+                        fill: false
+                    },
+                    {
+                        label: 'Tempo Detecção (s)',
+                        data: {{ metrics.time_data.face_detection_times|tojson }},
+                        borderColor: 'rgb(255, 99, 132)',
+                        backgroundColor: 'rgba(255, 99, 132, 0.1)',
+                        tension: 0.1,
+                        fill: false
+                    },
+                    {
+                        label: 'Tempo Reconhecimento (s)',
+                        data: {{ metrics.time_data.recognition_times|tojson }},
+                        borderColor: 'rgb(54, 162, 235)',
+                        backgroundColor: 'rgba(54, 162, 235, 0.1)',
+                        tension: 0.1,
+                        fill: false
+                    }
+                ]
+            },
+            options: {
+                responsive: true,
+                maintainAspectRatio: false,
+                plugins: {
+                    title: {
+                        display: true,
+                        text: 'Evolução dos Tempos de Processamento'
+                    },
+                    legend: {
+                        display: true,
+                        position: 'top'
+                    }
+                },
+                scales: {
+                    x: {
+                        title: {
+                            display: true,
+                            text: 'Número da Tentativa'
+                        }
+                    },
+                    y: {
+                        title: {
+                            display: true,
+                            text: 'Tempo (segundos)'
+                        },
+                        beginAtZero: true
+                    }
+                },
+                interaction: {
+                    intersect: false,
+                    mode: 'index'
+                }
+            }
+        });
+    </script>
+</body>
+</html>

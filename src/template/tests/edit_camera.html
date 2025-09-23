@@ -1,0 +1,162 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Editar Câmera - Sistema de Reconhecimento Facial</title>
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.1.3/dist/css/bootstrap.min.css" rel="stylesheet">
+    <link href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.0.0/css/all.min.css" rel="stylesheet">
+    <style>
+        .form-section {
+            background: white;
+            border-radius: 15px;
+            padding: 25px;
+            margin-bottom: 20px;
+            box-shadow: 0 4px 6px rgba(0, 0, 0, 0.1);
+        }
+        .btn-primary {
+            background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+            border: none;
+            border-radius: 25px;
+            padding: 10px 30px;
+        }
+    </style>
+</head>
+<body>
+    <div class="container-fluid">
+        <div class="row">
+            <div class="col-12">
+                <nav class="navbar navbar-expand-lg navbar-dark bg-dark">
+                    <div class="container-fluid">
+                        <a class="navbar-brand" href="/">
+                            <i class="fas fa-video"></i> Sistema de Reconhecimento Facial
+                        </a>
+                        <div class="navbar-nav ms-auto">
+                            <a class="nav-link" href="/">Início</a>
+                            <a class="nav-link" href="/tests">Dashboard</a>
+                            <a class="nav-link" href="/tests/sessions">Sessões</a>
+                            <a class="nav-link" href="/tests/audit">Auditoria</a>
+                            <a class="nav-link" href="/tests/ranking">Ranking</a>
+                        </div>
+                    </div>
+                </nav>
+            </div>
+        </div>
+
+        <div class="container mt-4">
+            <div class="row">
+                <div class="col-12">
+                    <div class="d-flex justify-content-between align-items-center mb-4">
+                        <h1 class="mb-0">
+                            <i class="fas fa-edit"></i> Editar Câmera
+                        </h1>
+                        <div class="btn-group">
+                            <a href="/tests/cameras/crud" class="btn btn-outline-secondary">
+                                <i class="fas fa-list"></i> Lista de Câmeras
+                            </a>
+                            <a href="/tests/config" class="btn btn-outline-info">
+                                <i class="fas fa-cog"></i> Configurações
+                            </a>
+                            <a href="/" class="btn btn-outline-dark">
+                                <i class="fas fa-home"></i> Início
+                            </a>
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+            <form method="POST">
+                <!-- Informações Básicas -->
+                <div class="form-section">
+                    <h5><i class="fas fa-info-circle"></i> Informações Básicas</h5>
+                    <div class="row">
+                        <div class="col-md-6">
+                            <div class="mb-3">
+                                <label for="name" class="form-label">Nome da Câmera *</label>
+                                <input type="text" class="form-control" id="name" name="name" required 
+                                       value="{{ camera.name or '' }}">
+                            </div>
+                        </div>
+                        <div class="col-md-6">
+                            <div class="mb-3">
+                                <label for="type" class="form-label">Tipo *</label>
+                                <select class="form-control" id="type" name="type" required>
+                                    <option value="">Selecione...</option>
+                                    <option value="integrated" {% if camera.type == 'integrated' %}selected{% endif %}>Integrada</option>
+                                    <option value="usb" {% if camera.type == 'usb' %}selected{% endif %}>USB</option>
+                                    <option value="ip" {% if camera.type == 'ip' %}selected{% endif %}>IP</option>
+                                    <option value="webcam" {% if camera.type == 'webcam' %}selected{% endif %}>Webcam</option>
+                                    <option value="professional" {% if camera.type == 'professional' %}selected{% endif %}>Profissional</option>
+                                </select>
+                            </div>
+                        </div>
+                    </div>
+                    <div class="row">
+                        <div class="col-md-6">
+                            <div class="mb-3">
+                                <label for="model" class="form-label">Modelo</label>
+                                <input type="text" class="form-control" id="model" name="model" 
+                                       value="{{ camera.model or '' }}">
+                            </div>
+                        </div>
+                        <div class="col-md-6">
+                            <div class="mb-3">
+                                <label for="resolution" class="form-label">Resolução</label>
+                                <select class="form-control" id="resolution" name="resolution">
+                                    <option value="">Selecione...</option>
+                                    <option value="640x480" {% if camera.resolution == '640x480' %}selected{% endif %}>640x480 (VGA)</option>
+                                    <option value="1280x720" {% if camera.resolution == '1280x720' %}selected{% endif %}>1280x720 (HD)</option>
+                                    <option value="1920x1080" {% if camera.resolution == '1920x1080' %}selected{% endif %}>1920x1080 (Full HD)</option>
+                                    <option value="2560x1440" {% if camera.resolution == '2560x1440' %}selected{% endif %}>2560x1440 (2K)</option>
+                                    <option value="3840x2160" {% if camera.resolution == '3840x2160' %}selected{% endif %}>3840x2160 (4K)</option>
+                                </select>
+                            </div>
+                        </div>
+                    </div>
+                    <div class="row">
+                        <div class="col-md-6">
+                            <div class="mb-3">
+                                <label for="fps" class="form-label">FPS</label>
+                                <select class="form-control" id="fps" name="fps">
+                                    <option value="">Selecione...</option>
+                                    <option value="15" {% if camera.fps == '15' %}selected{% endif %}>15 FPS</option>
+                                    <option value="24" {% if camera.fps == '24' %}selected{% endif %}>24 FPS</option>
+                                    <option value="30" {% if camera.fps == '30' %}selected{% endif %}>30 FPS</option>
+                                    <option value="60" {% if camera.fps == '60' %}selected{% endif %}>60 FPS</option>
+                                </select>
+                            </div>
+                        </div>
+                        <div class="col-md-6">
+                            <div class="mb-3">
+                                <div class="form-check mt-4">
+                                    <input class="form-check-input" type="checkbox" id="active" name="active" 
+                                           {% if camera.active %}checked{% endif %}>
+                                    <label class="form-check-label" for="active">
+                                        Câmera Ativa
+                                    </label>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+                    <div class="mb-3">
+                        <label for="description" class="form-label">Descrição</label>
+                        <textarea class="form-control" id="description" name="description" rows="3">{{ camera.description or '' }}</textarea>
+                    </div>
+                </div>
+
+                <!-- Botões -->
+                <div class="row">
+                    <div class="col-12 text-end">
+                        <a href="/tests/cameras/crud" class="btn btn-secondary me-2">
+                            <i class="fas fa-times"></i> Cancelar
+                        </a>
+                        <button type="submit" class="btn btn-primary">
+                            <i class="fas fa-save"></i> Salvar Alterações
+                        </button>
+                    </div>
+                </div>
+            </form>
+        </div>
+    </div>
+</body>
+</html>

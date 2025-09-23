@@ -1,0 +1,466 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Ranking de Equipamentos - Sistema de Reconhecimento Facial</title>
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.1.3/dist/css/bootstrap.min.css" rel="stylesheet">
+    <link href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.0.0/css/all.min.css" rel="stylesheet">
+    <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+    <style>
+        .ranking-header {
+            background: linear-gradient(135deg, #2980b9 0%, #3498db 100%);
+            color: white;
+            border-radius: 15px;
+            padding: 25px;
+            margin-bottom: 20px;
+        }
+        .ranking-card {
+            background: white;
+            border-radius: 15px;
+            box-shadow: 0 4px 6px rgba(0, 0, 0, 0.1);
+            padding: 25px;
+            margin-bottom: 20px;
+        }
+        .camera-item {
+            background: white;
+            border-radius: 15px;
+            box-shadow: 0 4px 6px rgba(0, 0, 0, 0.1);
+            padding: 20px;
+            margin-bottom: 15px;
+            transition: transform 0.3s ease;
+        }
+        .camera-item:hover {
+            transform: translateY(-5px);
+            box-shadow: 0 8px 15px rgba(0, 0, 0, 0.15);
+        }
+        .rank-badge {
+            font-size: 1.5rem;
+            font-weight: bold;
+            width: 50px;
+            height: 50px;
+            border-radius: 50%;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            color: white;
+        }
+        .rank-1 { background: linear-gradient(135deg, #FFD700 0%, #FFA500 100%); }
+        .rank-2 { background: linear-gradient(135deg, #C0C0C0 0%, #A0A0A0 100%); }
+        .rank-3 { background: linear-gradient(135deg, #CD7F32 0%, #B8860B 100%); }
+        .rank-other { background: linear-gradient(135deg, #6c757d 0%, #495057 100%); }
+        .metric-value {
+            font-size: 1.5rem;
+            font-weight: bold;
+            color: #2c3e50;
+        }
+        .metric-label {
+            color: #6c757d;
+            font-size: 0.9rem;
+        }
+        .btn-primary {
+            background: linear-gradient(135deg, #2980b9 0%, #3498db 100%);
+            border: none;
+            border-radius: 25px;
+            padding: 10px 30px;
+        }
+        .btn-primary:hover {
+            background: linear-gradient(135deg, #1f5f8b 0%, #2980b9 100%);
+        }
+        .performance-bar {
+            height: 8px;
+            border-radius: 4px;
+            background: #e9ecef;
+            overflow: hidden;
+        }
+        .performance-fill {
+            height: 100%;
+            border-radius: 4px;
+            transition: width 0.3s ease;
+        }
+        .performance-excellent { background: linear-gradient(90deg, #28a745, #20c997); }
+        .performance-good { background: linear-gradient(90deg, #17a2b8, #6f42c1); }
+        .performance-average { background: linear-gradient(90deg, #ffc107, #fd7e14); }
+        .performance-poor { background: linear-gradient(90deg, #dc3545, #e83e8c); }
+    </style>
+</head>
+<body>
+    <div class="container-fluid">
+        <div class="row">
+            <div class="col-12">
+                <nav class="navbar navbar-expand-lg navbar-dark" style="background: linear-gradient(135deg, #2c3e50 0%, #34495e 100%); box-shadow: 0 2px 10px rgba(0,0,0,0.1);">
+                    <div class="container-fluid">
+                        <a class="navbar-brand fw-bold" href="/" style="font-size: 1.3rem;">
+                            <i class="fas fa-video me-2"></i> Sistema de Reconhecimento Facial
+                        </a>
+                        <button class="navbar-toggler" type="button" data-bs-toggle="collapse" data-bs-target="#navbarNav">
+                            <span class="navbar-toggler-icon"></span>
+                        </button>
+                        <div class="collapse navbar-collapse" id="navbarNav">
+                            <div class="navbar-nav ms-auto">
+                                <a class="nav-link" href="/">
+                                    <i class="fas fa-home me-1"></i> Início
+                                </a>
+                                <a class="nav-link" href="/tests">
+                                    <i class="fas fa-tachometer-alt me-1"></i> Dashboard
+                                </a>
+                                <div class="nav-item dropdown">
+                                    <a class="nav-link dropdown-toggle" href="#" id="sessionsDropdown" role="button" data-bs-toggle="dropdown" aria-expanded="false">
+                                        <i class="fas fa-list me-1"></i> Sessões
+                                    </a>
+                                    <ul class="dropdown-menu dropdown-menu-end" aria-labelledby="sessionsDropdown" id="sessionsDropdownMenu">
+                                        <li><a class="dropdown-item" href="/tests/sessions"><i class="fas fa-list me-2"></i>Todas as Sessões</a></li>
+                                        <li><hr class="dropdown-divider"></li>
+                                        <li><span class="dropdown-item-text text-muted">Sessões Recentes:</span></li>
+                                        <div id="recentSessionsList">
+                                            <li><span class="dropdown-item-text text-muted">Carregando...</span></li>
+                                        </div>
+                                    </ul>
+                                </div>
+                                <a class="nav-link active fw-bold" href="/tests/ranking">
+                                    <i class="fas fa-trophy me-1"></i> Ranking
+                                </a>
+                            </div>
+                        </div>
+                    </div>
+                </nav>
+            </div>
+        </div>
+
+        <div class="container mt-4">
+            <div class="row">
+                <div class="col-12">
+                    <div class="mb-4">
+                        <h1 class="mb-0">
+                            <i class="fas fa-trophy"></i> Ranking de Equipamentos
+                        </h1>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Cabeçalho -->
+            <div class="ranking-header">
+                <div class="row">
+                    <div class="col-md-8">
+                        <h2>Performance dos Equipamentos</h2>
+                        <p class="mb-0">Análise comparativa de câmeras e equipamentos baseada em métricas de reconhecimento facial</p>
+                    </div>
+                    <div class="col-md-4 text-end">
+                        <div class="ranking-stats">
+                            <div class="row">
+                                <div class="col-6">
+                                    <h4>{{ total_sessions }}</h4>
+                                    <small>Sessões</small>
+                                </div>
+                                <div class="col-6">
+                                    <h4>{{ total_attempts }}</h4>
+                                    <small>Tentativas</small>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Métricas Gerais -->
+            <div class="ranking-card">
+                <h5><i class="fas fa-chart-line"></i> Performance Geral do Sistema</h5>
+                <div class="row">
+                    <div class="col-md-3">
+                        <div class="text-center">
+                            <div class="metric-value text-success">{{ "%.1f"|format(general_metrics.accuracy * 100) }}%</div>
+                            <div class="metric-label">Acurácia Geral</div>
+                        </div>
+                    </div>
+                    <div class="col-md-3">
+                        <div class="text-center">
+                            <div class="metric-value text-info">{{ "%.1f"|format(general_metrics.precision * 100) }}%</div>
+                            <div class="metric-label">Precisão Geral</div>
+                        </div>
+                    </div>
+                    <div class="col-md-3">
+                        <div class="text-center">
+                            <div class="metric-value text-warning">{{ "%.1f"|format(general_metrics.recall * 100) }}%</div>
+                            <div class="metric-label">Recall Geral</div>
+                        </div>
+                    </div>
+                    <div class="col-md-3">
+                        <div class="text-center">
+                            <div class="metric-value text-primary">{{ "%.1f"|format(general_metrics.f1_score * 100) }}%</div>
+                            <div class="metric-label">F1-Score Geral</div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Gráfico de Comparação -->
+            <div class="ranking-card">
+                <h5><i class="fas fa-chart-bar"></i> Comparação de Performance</h5>
+                <div class="chart-container" style="position: relative; height: 400px;">
+                    <canvas id="comparisonChart"></canvas>
+                </div>
+            </div>
+
+            <!-- Ranking de Câmeras -->
+            <div class="ranking-card">
+                <h5><i class="fas fa-trophy"></i> Ranking de Câmeras</h5>
+                <p class="text-muted">Ordenado por F1-Score (média harmônica entre precisão e recall)</p>
+                
+                {% if cameras %}
+                    {% for camera, stats in cameras %}
+                        {% set rank = loop.index %}
+                    <div class="camera-item">
+                        <div class="row align-items-center">
+                            <div class="col-md-1">
+                                <div class="rank-badge {% if rank == 1 %}rank-1{% elif rank == 2 %}rank-2{% elif rank == 3 %}rank-3{% else %}rank-other{% endif %}">
+                                    {{ rank }}
+                                </div>
+                            </div>
+                            <div class="col-md-3">
+                                <h6 class="mb-1">{{ camera }}</h6>
+                                <small class="text-muted">
+                                    {{ stats.sessions }} sessão(ões) | {{ stats.attempts }} tentativa(s)
+                                </small>
+                            </div>
+                            <div class="col-md-2">
+                                <div class="text-center">
+                                    <div class="metric-value text-primary">{{ "%.1f"|format(stats.f1_score * 100) }}%</div>
+                                    <div class="metric-label">F1-Score</div>
+                                </div>
+                            </div>
+                            <div class="col-md-2">
+                                <div class="text-center">
+                                    <div class="metric-value text-success">{{ "%.1f"|format(stats.accuracy * 100) }}%</div>
+                                    <div class="metric-label">Acurácia</div>
+                                </div>
+                            </div>
+                            <div class="col-md-2">
+                                <div class="text-center">
+                                    <div class="metric-value text-info">{{ "%.1f"|format(stats.precision * 100) }}%</div>
+                                    <div class="metric-label">Precisão</div>
+                                </div>
+                            </div>
+                            <div class="col-md-2">
+                                <div class="text-center">
+                                    <div class="metric-value text-warning">{{ "%.1f"|format(stats.recall * 100) }}%</div>
+                                    <div class="metric-label">Recall</div>
+                                </div>
+                            </div>
+                        </div>
+                        
+                        <!-- Barra de Performance -->
+                        <div class="row mt-3">
+                            <div class="col-12">
+                                <div class="performance-bar">
+                                    <div class="performance-fill {% if stats.f1_score >= 0.8 %}performance-excellent{% elif stats.f1_score >= 0.6 %}performance-good{% elif stats.f1_score >= 0.4 %}performance-average{% else %}performance-poor{% endif %}" 
+                                         style="width: {{ (stats.f1_score * 100)|round(1) }}%"></div>
+                                </div>
+                                <small class="text-muted">
+                                    Performance: 
+                                    {% if stats.f1_score >= 0.8 %}Excelente{% elif stats.f1_score >= 0.6 %}Boa{% elif stats.f1_score >= 0.4 %}Média{% else %}Baixa{% endif %}
+                                    ({{ "%.1f"|format(stats.f1_score * 100) }}%)
+                                </small>
+                            </div>
+                        </div>
+                        
+                        <!-- Métricas Detalhadas -->
+                        <div class="row mt-3">
+                            <div class="col-md-3">
+                                <small><strong>FMR:</strong> {{ "%.1f"|format(stats.fmr * 100) }}%</small>
+                            </div>
+                            <div class="col-md-3">
+                                <small><strong>FNMR:</strong> {{ "%.1f"|format(stats.fnmr * 100) }}%</small>
+                            </div>
+                            <div class="col-md-3">
+                                <small><strong>EER:</strong> {{ "%.1f"|format(stats.eer * 100) }}%</small>
+                            </div>
+                            <div class="col-md-3">
+                                <small><strong>Sucessos:</strong> {{ stats.successful_attempts }}/{{ stats.attempts }}</small>
+                            </div>
+                        </div>
+                    </div>
+                    {% endfor %}
+                {% else %}
+                    <div class="text-center py-4">
+                        <i class="fas fa-camera fa-3x text-muted mb-3"></i>
+                        <h5 class="text-muted">Nenhuma câmera encontrada</h5>
+                        <p class="text-muted">Crie sessões de teste para começar a comparar equipamentos.</p>
+                        <a href="/tests/sessions/new" class="btn btn-primary">
+                            <i class="fas fa-plus"></i> Criar Primeira Sessão
+                        </a>
+                    </div>
+                {% endif %}
+            </div>
+
+            <!-- Recomendações -->
+            <div class="ranking-card">
+                <h5><i class="fas fa-lightbulb"></i> Recomendações</h5>
+                {% if cameras %}
+                    {% set best_camera = cameras[0] %}
+                    {% set worst_camera = cameras[-1] %}
+                    
+                    <div class="row">
+                        <div class="col-md-6">
+                            <div class="alert alert-success">
+                                <h6><i class="fas fa-star"></i> Melhor Equipamento</h6>
+                                <p class="mb-0">
+                                    <strong>{{ best_camera[0] }}</strong> apresenta a melhor performance com 
+                                    F1-Score de {{ "%.1f"|format(best_camera[1].f1_score * 100) }}%.
+                                    Recomendado para uso em produção.
+                                </p>
+                            </div>
+                        </div>
+                        <div class="col-md-6">
+                            <div class="alert alert-warning">
+                                <h6><i class="fas fa-exclamation-triangle"></i> Equipamento com Menor Performance</h6>
+                                <p class="mb-0">
+                                    <strong>{{ worst_camera[0] }}</strong> apresenta performance de 
+                                    {{ "%.1f"|format(worst_camera[1].f1_score * 100) }}%.
+                                    Considere ajustar configurações ou substituir.
+                                </p>
+                            </div>
+                        </div>
+                    </div>
+                    
+                    <div class="alert alert-info">
+                        <h6><i class="fas fa-info-circle"></i> Dicas de Melhoria</h6>
+                        <ul class="mb-0">
+                            <li>Use o equipamento com melhor F1-Score para aplicações críticas</li>
+                            <li>Ajuste thresholds específicos para cada câmera</li>
+                            <li>Considere condições de iluminação e distância para cada equipamento</li>
+                            <li>Realize mais testes para melhorar a confiabilidade das métricas</li>
+                        </ul>
+                    </div>
+                {% else %}
+                    <div class="alert alert-info">
+                        <i class="fas fa-info-circle"></i> 
+                        Realize mais testes com diferentes equipamentos para gerar recomendações personalizadas.
+                    </div>
+                {% endif %}
+            </div>
+
+            <!-- Botões de Ação -->
+            <div class="row">
+                <div class="col-12 text-end">
+                    <button class="btn btn-primary" onclick="exportRanking()">
+                        <i class="fas fa-download"></i> Exportar Ranking
+                    </button>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.1.3/dist/js/bootstrap.bundle.min.js"></script>
+    <script>
+        // Dados para o gráfico
+        const cameraData = {{ cameras|tojson|safe }};
+        
+        if (cameraData.length > 0) {
+            const cameraNames = cameraData.map(c => c[0]);
+            const f1Scores = cameraData.map(c => c[1].f1_score * 100);
+            const accuracies = cameraData.map(c => c[1].accuracy * 100);
+            const precisions = cameraData.map(c => c[1].precision * 100);
+            const recalls = cameraData.map(c => c[1].recall * 100);
+            
+            const ctx = document.getElementById('comparisonChart').getContext('2d');
+            new Chart(ctx, {
+                type: 'bar',
+                data: {
+                    labels: cameraNames,
+                    datasets: [{
+                        label: 'F1-Score (%)',
+                        data: f1Scores,
+                        backgroundColor: 'rgba(102, 126, 234, 0.8)',
+                        borderColor: 'rgba(102, 126, 234, 1)',
+                        borderWidth: 1
+                    }, {
+                        label: 'Acurácia (%)',
+                        data: accuracies,
+                        backgroundColor: 'rgba(40, 167, 69, 0.8)',
+                        borderColor: 'rgba(40, 167, 69, 1)',
+                        borderWidth: 1
+                    }, {
+                        label: 'Precisão (%)',
+                        data: precisions,
+                        backgroundColor: 'rgba(23, 162, 184, 0.8)',
+                        borderColor: 'rgba(23, 162, 184, 1)',
+                        borderWidth: 1
+                    }, {
+                        label: 'Recall (%)',
+                        data: recalls,
+                        backgroundColor: 'rgba(255, 193, 7, 0.8)',
+                        borderColor: 'rgba(255, 193, 7, 1)',
+                        borderWidth: 1
+                    }]
+                },
+                options: {
+                    responsive: true,
+                    maintainAspectRatio: false,
+                    scales: {
+                        y: {
+                            beginAtZero: true,
+                            max: 100,
+                            ticks: {
+                                callback: function(value) {
+                                    return value + '%';
+                                }
+                            }
+                        }
+                    },
+                    plugins: {
+                        legend: {
+                            position: 'top'
+                        }
+                    }
+                }
+            });
+        }
+        
+        function exportRanking() {
+            // Implementar exportação do ranking
+            alert('Funcionalidade de exportação será implementada em breve!');
+        }
+        
+        // Carrega sessões recentes no dropdown
+        document.addEventListener('DOMContentLoaded', function() {
+            loadRecentSessions();
+        });
+        
+        function loadRecentSessions() {
+            const recentSessionsList = document.getElementById('recentSessionsList');
+            
+            // Usa os dados das sessões já disponíveis no template (mesmo método do dashboard.html)
+            const sessions = [
+                {% if sessions %}
+                    {% for session in sessions[:5] %}
+                    {
+                        id: '{{ session.id }}',
+                        title: '{{ session.title or "Sessão sem título" }}',
+                        operator_name: '{{ session.operator_name or "N/A" }}'
+                    }{% if not loop.last %},{% endif %}
+                    {% endfor %}
+                {% endif %}
+            ];
+            
+            if (sessions.length > 0) {
+                recentSessionsList.innerHTML = '';
+                sessions.forEach(session => {
+                    const li = document.createElement('li');
+                    li.innerHTML = `
+                        <a class="dropdown-item" href="/tests/sessions/${session.id}">
+                            <i class="fas fa-clipboard-list me-2"></i>
+                            <div>
+                                <div class="fw-bold">${session.title}</div>
+                                <small class="text-muted">${session.operator_name}</small>
+                            </div>
+                        </a>
+                    `;
+                    recentSessionsList.appendChild(li);
+                });
+            } else {
+                recentSessionsList.innerHTML = '<li><span class="dropdown-item-text text-muted">Nenhuma sessão encontrada</span></li>';
+            }
+        }
+    </script>
+</body>
+</html>

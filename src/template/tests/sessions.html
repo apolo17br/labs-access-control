@@ -1,0 +1,408 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Sessões de Teste - Sistema de Reconhecimento Facial</title>
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.1.3/dist/css/bootstrap.min.css" rel="stylesheet">
+    <link href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.0.0/css/all.min.css" rel="stylesheet">
+    <style>
+        .sessions-header {
+            background: linear-gradient(135deg, #2980b9 0%, #3498db 100%);
+            color: white;
+            border-radius: 15px;
+            padding: 25px;
+            margin-bottom: 20px;
+        }
+        .session-item {
+            background: white;
+            border-radius: 15px;
+            box-shadow: 0 4px 6px rgba(0, 0, 0, 0.1);
+            padding: 25px;
+            margin-bottom: 20px;
+            transition: transform 0.3s ease;
+        }
+        .session-item:hover {
+            transform: translateY(-5px);
+            box-shadow: 0 8px 15px rgba(0, 0, 0, 0.15);
+        }
+        .session-title {
+            font-weight: bold;
+            color: #2c3e50;
+            margin-bottom: 10px;
+        }
+        .session-meta {
+            color: #6c757d;
+            font-size: 0.9rem;
+            margin-bottom: 15px;
+        }
+        .session-actions {
+            display: flex;
+            gap: 10px;
+            flex-wrap: wrap;
+        }
+        .btn-primary {
+            background: linear-gradient(135deg, #2980b9 0%, #3498db 100%);
+            border: none;
+            border-radius: 25px;
+            padding: 8px 20px;
+        }
+        .btn-primary:hover {
+            background: linear-gradient(135deg, #1f5f8b 0%, #2980b9 100%);
+        }
+        .btn-sm {
+            padding: 5px 15px;
+            font-size: 0.8rem;
+        }
+        .badge-success {
+            background-color: #28a745;
+        }
+        .badge-warning {
+            background-color: #ffc107;
+            color: #212529;
+        }
+        .filter-section {
+            background: white;
+            border-radius: 15px;
+            box-shadow: 0 4px 6px rgba(0, 0, 0, 0.1);
+            padding: 25px;
+            margin-bottom: 20px;
+        }
+    </style>
+</head>
+<body>
+    <div class="container-fluid">
+        <div class="row">
+            <div class="col-12">
+                <nav class="navbar navbar-expand-lg navbar-dark" style="background: linear-gradient(135deg, #2c3e50 0%, #34495e 100%); box-shadow: 0 2px 10px rgba(0,0,0,0.1);">
+                    <div class="container-fluid">
+                        <a class="navbar-brand fw-bold" href="/" style="font-size: 1.3rem;">
+                            <i class="fas fa-video me-2"></i> Sistema de Reconhecimento Facial
+                        </a>
+                        <button class="navbar-toggler" type="button" data-bs-toggle="collapse" data-bs-target="#navbarNav">
+                            <span class="navbar-toggler-icon"></span>
+                        </button>
+                        <div class="collapse navbar-collapse" id="navbarNav">
+                            <div class="navbar-nav ms-auto">
+                                <a class="nav-link" href="/">
+                                    <i class="fas fa-home me-1"></i> Início
+                                </a>
+                                <a class="nav-link" href="/tests">
+                                    <i class="fas fa-tachometer-alt me-1"></i> Dashboard
+                                </a>
+                                <div class="nav-item dropdown">
+                                    <a class="nav-link dropdown-toggle active fw-bold" href="#" id="sessionsDropdown" role="button" data-bs-toggle="dropdown" aria-expanded="false">
+                                        <i class="fas fa-list me-1"></i> Sessões
+                                    </a>
+                                    <ul class="dropdown-menu dropdown-menu-end" aria-labelledby="sessionsDropdown" id="sessionsDropdownMenu">
+                                        <li><a class="dropdown-item" href="/tests/sessions"><i class="fas fa-list me-2"></i>Todas as Sessões</a></li>
+                                        <li><hr class="dropdown-divider"></li>
+                                        <li><span class="dropdown-item-text text-muted">Sessões Recentes:</span></li>
+                                        <div id="recentSessionsList">
+                                            <li><span class="dropdown-item-text text-muted">Carregando...</span></li>
+                                        </div>
+                                    </ul>
+                                </div>
+                                <a class="nav-link" href="/tests/ranking">
+                                    <i class="fas fa-trophy me-1"></i> Ranking
+                                </a>
+                            </div>
+                        </div>
+                    </div>
+                </nav>
+            </div>
+        </div>
+
+        <div class="container mt-4">
+            <div class="row">
+                <div class="col-12">
+                    <div class="mb-4">
+                        <h1 class="mb-0">
+                            <i class="fas fa-clipboard-list"></i> Sessões de Teste
+                        </h1>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Cabeçalho -->
+            <div class="sessions-header">
+                <div class="row">
+                    <div class="col-md-8">
+                        <h2>Gerenciar Sessões de Teste</h2>
+                        <p class="mb-0">Visualize e gerencie todas as sessões de teste de reconhecimento facial</p>
+                    </div>
+                    <div class="col-md-4 text-end">
+                        <a href="/tests/sessions/new" class="btn btn-light">
+                            <i class="fas fa-plus"></i> Nova Sessão
+                        </a>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Filtros -->
+            <div class="filter-section">
+                <h5><i class="fas fa-filter"></i> Filtros</h5>
+                <div class="row">
+                    <div class="col-md-3">
+                        <select class="form-control" id="statusFilter" onchange="filterSessions()">
+                            <option value="">Todos os Status</option>
+                            <option value="active">Ativa</option>
+                            <option value="ended">Finalizada</option>
+                        </select>
+                    </div>
+                    <div class="col-md-3">
+                        <select class="form-control" id="cameraFilter" onchange="filterSessions()">
+                            <option value="">Todas as Câmeras</option>
+                            <option value="Camera notebook">Câmera Notebook</option>
+                            <option value="Camera razer">Câmera Razer</option>
+                            <option value="Camera IP">Câmera IP</option>
+                            <option value="Camera weg">Câmera WEG</option>
+                            <option value="Camera iotec">Câmera IOTEC</option>
+                            <option value="Camera hd">Câmera HD</option>
+                            <option value="Camera 4k">Câmera 4K</option>
+                        </select>
+                    </div>
+                    <div class="col-md-3">
+                        <input type="text" class="form-control" id="operatorFilter" placeholder="Filtrar por operador..." onkeyup="filterSessions()">
+                    </div>
+                    <div class="col-md-3">
+                        <button class="btn btn-outline-secondary w-100" onclick="clearFilters()">
+                            <i class="fas fa-times"></i> Limpar Filtros
+                        </button>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Lista de Sessões -->
+            {% if sessions %}
+                <div id="sessionsList">
+                    {% for session in sessions %}
+                    <div class="session-item" 
+                         data-status="{% if session.ended_at %}ended{% else %}active{% endif %}"
+                         data-camera="{{ session.camera_model|lower }}"
+                         data-operator="{{ (session.operator_name or '')|lower }}">
+                        <div class="row">
+                            <div class="col-md-8">
+                                <div class="session-title">
+                                    {{ session.title }}
+                                    {% if session.ended_at %}
+                                        <span class="badge badge-warning ms-2">Finalizada</span>
+                                    {% else %}
+                                        <span class="badge badge-success ms-2">Ativa</span>
+                                    {% endif %}
+                                </div>
+                                <div class="session-meta">
+                                    <i class="fas fa-user"></i> {{ session.operator_name or 'Não informado' }} | 
+                                    <i class="fas fa-calendar"></i> {{ session.started_at }} |
+                                    <i class="fas fa-video"></i> {{ session.camera_model or 'N/A' }} |
+                                    <i class="fas fa-wifi"></i> {{ session.network_type or 'N/A' }}
+                                </div>
+                                {% if session.description %}
+                                <p class="text-muted mb-0">{{ session.description }}</p>
+                                {% endif %}
+                            </div>
+                            <div class="col-md-4 text-end">
+                                <div class="session-actions">
+                                    <a href="/tests/sessions/{{ session.id }}" class="btn btn-outline-secondary btn-sm" data-bs-toggle="tooltip" title="Ver Detalhes">
+                                        <i class="fas fa-eye"></i>
+                                    </a>
+                                    <a href="/tests/analysis/{{ session.id }}" class="btn btn-outline-secondary btn-sm" data-bs-toggle="tooltip" title="Análise">
+                                        <i class="fas fa-chart-bar"></i>
+                                    </a>
+                                    <a href="/tests/export/{{ session.id }}" class="btn btn-outline-secondary btn-sm" data-bs-toggle="tooltip" title="Exportar">
+                                        <i class="fas fa-download"></i>
+                                    </a>
+                                    <button class="btn btn-outline-secondary btn-sm" onclick="deleteSession('{{ session.id }}', '{{ session.title }}')" data-bs-toggle="tooltip" title="Excluir">
+                                        <i class="fas fa-trash"></i>
+                                    </button>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+                    {% endfor %}
+                </div>
+            {% else %}
+                <div class="text-center py-5">
+                    <i class="fas fa-inbox fa-4x text-muted mb-4"></i>
+                    <h3 class="text-muted">Nenhuma sessão encontrada</h3>
+                    <p class="text-muted">Crie sua primeira sessão de teste para começar a analisar o desempenho do sistema.</p>
+                    <a href="/tests/sessions/new" class="btn btn-primary">
+                        <i class="fas fa-plus"></i> Criar Primeira Sessão
+                    </a>
+                </div>
+            {% endif %}
+
+        </div>
+    </div>
+
+    <!-- Modal de Confirmação de Exclusão -->
+    <div class="modal fade" id="deleteSessionModal" tabindex="-1" aria-labelledby="deleteSessionModalLabel" aria-hidden="true">
+        <div class="modal-dialog">
+            <div class="modal-content">
+                <div class="modal-header bg-danger text-white">
+                    <h5 class="modal-title" id="deleteSessionModalLabel">
+                        <i class="fas fa-exclamation-triangle"></i> Confirmar Exclusão de Sessão
+                    </h5>
+                    <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal" aria-label="Close"></button>
+                </div>
+                <div class="modal-body">
+                    <div class="alert alert-warning" role="alert">
+                        <i class="fas fa-warning"></i> <strong>Atenção!</strong> Esta ação não pode ser desfeita.
+                    </div>
+                    <p>Tem certeza que deseja excluir a sessão <strong id="sessionNameToDelete"></strong>?</p>
+                    <p class="text-muted">Esta ação irá remover:</p>
+                    <ul class="text-muted">
+                        <li>Todos os dados da sessão</li>
+                        <li>Todas as tentativas de reconhecimento</li>
+                        <li>Todas as imagens capturadas</li>
+                        <li>Todos os registros de análise</li>
+                    </ul>
+                </div>
+                <div class="modal-footer">
+                    <button type="button" class="btn btn-secondary" data-bs-dismiss="modal">
+                        <i class="fas fa-times"></i> Cancelar
+                    </button>
+                    <button type="button" class="btn btn-danger" id="confirmDeleteSessionBtn">
+                        <i class="fas fa-trash"></i> Excluir Sessão
+                    </button>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.1.3/dist/js/bootstrap.bundle.min.js"></script>
+    <script>
+        // Carrega sessões recentes no dropdown e inicializa tooltips
+        document.addEventListener('DOMContentLoaded', function() {
+            loadRecentSessions();
+            
+            // Inicializa tooltips
+            var tooltipTriggerList = [].slice.call(document.querySelectorAll('[data-bs-toggle="tooltip"]'));
+            var tooltipList = tooltipTriggerList.map(function (tooltipTriggerEl) {
+                return new bootstrap.Tooltip(tooltipTriggerEl);
+            });
+        });
+        
+        function loadRecentSessions() {
+            const recentSessionsList = document.getElementById('recentSessionsList');
+            
+            // Usa os dados das sessões já disponíveis no template
+            const sessions = [
+                {% for session in sessions[:5] %}
+                {
+                    id: '{{ session.id }}',
+                    title: '{{ session.title or "Sessão sem título" }}',
+                    operator_name: '{{ session.operator_name or "N/A" }}'
+                }{% if not loop.last %},{% endif %}
+                {% endfor %}
+            ];
+            
+            if (sessions.length > 0) {
+                recentSessionsList.innerHTML = '';
+                sessions.forEach(session => {
+                    const li = document.createElement('li');
+                    li.innerHTML = `
+                        <a class="dropdown-item" href="/tests/sessions/${session.id}">
+                            <i class="fas fa-clipboard-list me-2"></i>
+                            <div>
+                                <div class="fw-bold">${session.title}</div>
+                                <small class="text-muted">${session.operator_name}</small>
+                            </div>
+                        </a>
+                    `;
+                    recentSessionsList.appendChild(li);
+                });
+            } else {
+                recentSessionsList.innerHTML = '<li><span class="dropdown-item-text text-muted">Nenhuma sessão encontrada</span></li>';
+            }
+        }
+        
+        function filterSessions() {
+            const statusFilter = document.getElementById('statusFilter').value;
+            const cameraFilter = document.getElementById('cameraFilter').value;
+            const operatorFilter = document.getElementById('operatorFilter').value.toLowerCase();
+            
+            const sessions = document.querySelectorAll('.session-item');
+            
+            sessions.forEach(session => {
+                const status = session.dataset.status;
+                const camera = session.dataset.camera;
+                const operator = session.dataset.operator;
+                
+                let show = true;
+                
+                if (statusFilter && status !== statusFilter) {
+                    show = false;
+                }
+                
+                if (cameraFilter && !camera.includes(cameraFilter.toLowerCase())) {
+                    show = false;
+                }
+                
+                if (operatorFilter && !operator.includes(operatorFilter)) {
+                    show = false;
+                }
+                
+                session.style.display = show ? 'block' : 'none';
+            });
+        }
+        
+        function clearFilters() {
+            document.getElementById('statusFilter').value = '';
+            document.getElementById('cameraFilter').value = '';
+            document.getElementById('operatorFilter').value = '';
+            filterSessions();
+        }
+
+        let currentSessionIdToDelete = null;
+
+        function deleteSession(sessionId, sessionTitle) {
+            currentSessionIdToDelete = sessionId;
+            document.getElementById('sessionNameToDelete').innerText = sessionTitle;
+            const deleteModal = new bootstrap.Modal(document.getElementById('deleteSessionModal'));
+            deleteModal.show();
+        }
+
+        document.getElementById('confirmDeleteSessionBtn').addEventListener('click', function() {
+            if (currentSessionIdToDelete) {
+                // Mostra loading
+                const btn = this;
+                const originalText = btn.innerHTML;
+                btn.innerHTML = '<i class="fas fa-spinner fa-spin"></i> Excluindo...';
+                btn.disabled = true;
+
+                fetch(`/tests/sessions/${currentSessionIdToDelete}/delete`, {
+                    method: 'POST',
+                    headers: {
+                        'Content-Type': 'application/json',
+                    },
+                    body: JSON.stringify({})
+                })
+                .then(response => response.json())
+                .then(data => {
+                    if (data.success) {
+                        // Mostra mensagem de sucesso
+                        alert('Sessão excluída com sucesso!');
+                        // Recarrega a página
+                        location.reload();
+                    } else {
+                        alert('Erro ao excluir sessão: ' + data.message);
+                    }
+                })
+                .catch(error => {
+                    console.error('Erro:', error);
+                    alert('Erro ao excluir sessão.');
+                })
+                .finally(() => {
+                    // Restaura o botão
+                    btn.innerHTML = originalText;
+                    btn.disabled = false;
+                    // Fecha o modal
+                    const deleteModal = bootstrap.Modal.getInstance(document.getElementById('deleteSessionModal'));
+                    deleteModal.hide();
+                });
+            }
+        });
+    </script>
+</body>
+</html>

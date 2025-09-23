@@ -1,0 +1,2090 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Detalhes da Sessão - Sistema de Reconhecimento Facial</title>
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.1.3/dist/css/bootstrap.min.css" rel="stylesheet">
+    <link href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.0.0/css/all.min.css" rel="stylesheet">
+    <style>
+        .session-header {
+            background: linear-gradient(135deg, #2980b9 0%, #3498db 100%);
+            color: white;
+            border-radius: 15px;
+            padding: 25px;
+            margin-bottom: 20px;
+        }
+        .session-info {
+            background: white;
+            border-radius: 15px;
+            box-shadow: 0 4px 6px rgba(0, 0, 0, 0.1);
+            padding: 25px;
+            margin-bottom: 20px;
+        }
+        .attempt-item {
+            background: white;
+            border-radius: 10px;
+            padding: 20px;
+            margin-bottom: 15px;
+            box-shadow: 0 2px 4px rgba(0, 0, 0, 0.1);
+            border-left: 4px solid #667eea;
+        }
+        .attempt-success {
+            border-left-color: #28a745;
+        }
+        .attempt-failure {
+            border-left-color: #dc3545;
+        }
+        .btn-primary {
+            background: linear-gradient(135deg, #2980b9 0%, #3498db 100%);
+            border: none;
+            border-radius: 25px;
+            padding: 10px 30px;
+        }
+        .btn-primary:hover {
+            background: linear-gradient(135deg, #1f5f8b 0%, #2980b9 100%);
+        }
+        .audit-btn-selected {
+            transform: scale(1.05);
+            box-shadow: 0 4px 8px rgba(0, 0, 0, 0.3);
+            border: 3px solid #fff !important;
+        }
+        .audit-btn-selected.btn-success {
+            background: linear-gradient(135deg, #28a745 0%, #20c997 100%) !important;
+        }
+        .audit-btn-selected.btn-danger {
+            background: linear-gradient(135deg, #dc3545 0%, #e74c3c 100%) !important;
+        }
+        .audit-btn-selected.btn-warning {
+            background: linear-gradient(135deg, #ffc107 0%, #f39c12 100%) !important;
+        }
+        .audit-btn-selected.btn-info {
+            background: linear-gradient(135deg, #17a2b8 0%, #3498db 100%) !important;
+        }
+        @keyframes pulse {
+            0% { transform: scale(1); }
+            50% { transform: scale(1.1); }
+            100% { transform: scale(1.05); }
+        }
+        .btn-sm {
+            padding: 5px 15px;
+            font-size: 0.8rem;
+        }
+        .badge-success {
+            background-color: #28a745;
+        }
+        .badge-danger {
+            background-color: #dc3545;
+        }
+        .badge-warning {
+            background-color: #ffc107;
+            color: #212529;
+        }
+        .session-actions {
+            display: flex;
+            gap: 8px;
+            flex-wrap: wrap;
+            justify-content: flex-end;
+        }
+        @media (max-width: 768px) {
+            .session-actions {
+                justify-content: center;
+                margin-top: 15px;
+            }
+            .session-actions .btn {
+                flex: 1;
+                min-width: 120px;
+            }
+        }
+        @media (max-width: 576px) {
+            .session-actions {
+                flex-direction: column;
+                gap: 5px;
+            }
+            .session-actions .btn {
+                width: 100%;
+            }
+        }
+    </style>
+</head>
+<body>
+    <div class="container-fluid">
+        <div class="row">
+            <div class="col-12">
+                <nav class="navbar navbar-expand-lg navbar-dark" style="background: linear-gradient(135deg, #2c3e50 0%, #34495e 100%); box-shadow: 0 2px 10px rgba(0,0,0,0.1);">
+                    <div class="container-fluid">
+                        <a class="navbar-brand fw-bold" href="/" style="font-size: 1.3rem;">
+                            <i class="fas fa-video me-2"></i> Sistema de Reconhecimento Facial
+                        </a>
+                        <button class="navbar-toggler" type="button" data-bs-toggle="collapse" data-bs-target="#navbarNav">
+                            <span class="navbar-toggler-icon"></span>
+                        </button>
+                        <div class="collapse navbar-collapse" id="navbarNav">
+                            <div class="navbar-nav ms-auto">
+                                <a class="nav-link" href="/">
+                                    <i class="fas fa-home me-1"></i> Início
+                                </a>
+                                <a class="nav-link" href="/tests">
+                                    <i class="fas fa-tachometer-alt me-1"></i> Dashboard
+                                </a>
+                                <div class="nav-item dropdown">
+                                    <a class="nav-link dropdown-toggle" href="#" id="sessionsDropdown" role="button" data-bs-toggle="dropdown" aria-expanded="false">
+                                        <i class="fas fa-list me-1"></i> Sessões
+                                    </a>
+                                    <ul class="dropdown-menu dropdown-menu-end" aria-labelledby="sessionsDropdown" id="sessionsDropdownMenu">
+                                        <li><a class="dropdown-item" href="/tests/sessions"><i class="fas fa-list me-2"></i>Todas as Sessões</a></li>
+                                        <li><hr class="dropdown-divider"></li>
+                                        <li><span class="dropdown-item-text text-muted">Sessões Recentes:</span></li>
+                                        <div id="recentSessionsList">
+                                            <li><span class="dropdown-item-text text-muted">Carregando...</span></li>
+                                        </div>
+                                    </ul>
+                                </div>
+                                <a class="nav-link" href="/tests/ranking">
+                                    <i class="fas fa-trophy me-1"></i> Ranking
+                                </a>
+                            </div>
+                        </div>
+                    </div>
+                </nav>
+            </div>
+        </div>
+
+        <div class="container mt-4">
+            <div class="row">
+                <div class="col-12">
+                    <div class="mb-4">
+                        <div class="d-flex align-items-center">
+                            <a href="/tests/sessions" class="btn btn-outline-secondary me-3" data-bs-toggle="tooltip" title="Voltar para Lista de Sessões">
+                                <i class="fas fa-arrow-left"></i>
+                            </a>
+                            <h1 class="mb-0">
+                                <i class="fas fa-clipboard-list"></i> Detalhes da Sessão
+                            </h1>
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Cabeçalho da Sessão -->
+            <div class="session-header">
+                <div class="row">
+                    <div class="col-md-8">
+                        <h2>{{ session.title or 'Sessão sem título' }}</h2>
+                        <p class="mb-0">{{ session.description or 'Sem descrição' }}</p>
+                    </div>
+                    <div class="col-md-4 text-end">
+                        <div class="session-actions d-flex flex-wrap justify-content-end gap-2">
+                            <button class="btn btn-light btn-sm" data-bs-toggle="modal" data-bs-target="#captureModal">
+                                <i class="fas fa-camera"></i> Capturar Frame
+                            </button>
+                            <a href="/tests/analysis/{{ session_id }}" class="btn btn-light btn-sm">
+                                <i class="fas fa-chart-bar"></i> Análise
+                            </a>
+                            <a href="/tests/export/{{ session_id }}" class="btn btn-light btn-sm">
+                                <i class="fas fa-download"></i> Exportar
+                            </a>
+                            <button class="btn btn-light btn-sm" onclick="deleteSession('{{ session_id }}', '{{ session.title }}')">
+                                <i class="fas fa-trash"></i> Excluir
+                            </button>
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Informações da Sessão -->
+            <div class="session-info">
+                <h5><i class="fas fa-info-circle"></i> Informações da Sessão</h5>
+                <div class="row">
+                    <div class="col-md-6">
+                        <table class="table table-borderless">
+                            <tr>
+                                <td><strong>ID da Sessão:</strong></td>
+                                <td>{{ session_id }}</td>
+                            </tr>
+                            <tr>
+                                <td><strong>Operador:</strong></td>
+                                <td>{{ session.operator_name or 'Não informado' }}</td>
+                            </tr>
+                            <tr>
+                                <td><strong>Iniciada em:</strong></td>
+                                <td>{{ session.started_at or 'Não informado' }}</td>
+                            </tr>
+                            <tr>
+                                <td><strong>Status:</strong></td>
+                                <td>
+                                    {% if session.ended_at %}
+                                        <span class="badge badge-warning">Finalizada</span>
+                                    {% else %}
+                                        <span class="badge badge-success" id="sessionStatus" data-bs-toggle="tooltip" title="A sessão será finalizada automaticamente quando: 1) Não houver mais tentativas pendentes de auditoria, 2) O progresso da sessão estiver em 100%">Ativa</span>
+                                    {% endif %}
+                                </td>
+                            </tr>
+                        </table>
+                    </div>
+                    <div class="col-md-6">
+                        <table class="table table-borderless">
+                            <tr>
+                                <td><strong>Câmera:</strong></td>
+                                <td>{{ session.camera_model or 'N/A' }}</td>
+                            </tr>
+                            <tr>
+                                <td><strong>Rede:</strong></td>
+                                <td>{{ session.network_type or 'N/A' }}</td>
+                            </tr>
+                            <tr>
+                                <td><strong>Pose:</strong></td>
+                                <td>{{ session.pose_type or 'N/A' }}</td>
+                            </tr>
+                            <tr>
+                                <td><strong>Fundo:</strong></td>
+                                <td>{{ session.background_type or 'N/A' }}</td>
+                            </tr>
+                        </table>
+                    </div>
+                </div>
+                <div class="row">
+                    <div class="col-md-6">
+                        <table class="table table-borderless">
+                            <tr>
+                                <td><strong>Threshold:</strong></td>
+                                <td>{{ session.default_threshold or 0.6 }}</td>
+                            </tr>
+                            <tr>
+                                <td><strong>Zoom:</strong></td>
+                                <td>{{ session.default_zoom or 1.0 }}x</td>
+                            </tr>
+                        </table>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Progresso da Sessão -->
+            <div class="session-info">
+                <h5><i class="fas fa-chart-line"></i> Progresso da Sessão</h5>
+                <div class="progress mb-3" style="height: 25px;">
+                    <div class="progress-bar" role="progressbar" id="progressBar" 
+                         aria-valuenow="0" aria-valuemin="0" aria-valuemax="100">
+                        0%
+                    </div>
+                </div>
+                <div class="row text-center">
+                    <div class="col-6">
+                        <h4 class="text-primary" id="currentCaptures">{{ session.current_captures or 0 }}</h4>
+                        <small>Capturas Realizadas</small>
+                    </div>
+                    <div class="col-6">
+                        <h4 class="text-success" id="targetCaptures">{{ session.target_captures or 50 }}</h4>
+                        <small>Meta de Capturas</small>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Filtros -->
+            <div class="session-info">
+                <h5><i class="fas fa-filter"></i> Filtros</h5>
+                <div class="row">
+                    <div class="col-md-3">
+                        <label for="statusFilter" class="form-label">Status</label>
+                        <select class="form-control" id="statusFilter" onchange="filterAttempts()">
+                            <option value="">Todos os Status</option>
+                            <option value="success">Sucesso</option>
+                            <option value="failure">Falha</option>
+                        </select>
+                    </div>
+                    <div class="col-md-3">
+                        <label for="validationFilter" class="form-label">Situação</label>
+                        <select class="form-control" id="validationFilter" onchange="filterAttempts()">
+                            <option value="">Todas as Situações</option>
+                            <option value="validated">Validado</option>
+                            <option value="pending">Pendente</option>
+                        </select>
+                    </div>
+                    <div class="col-md-3">
+                        <label for="auditFilter" class="form-label">Auditoria</label>
+                        <select class="form-control" id="auditFilter" onchange="filterAttempts()">
+                            <option value="">Todas as Auditorias</option>
+                            <option value="tp">TP (Verdadeiro Positivo)</option>
+                            <option value="fp">FP (Falso Positivo)</option>
+                            <option value="tn">TN (Verdadeiro Negativo)</option>
+                            <option value="fn">FN (Falso Negativo)</option>
+                        </select>
+                    </div>
+                    <div class="col-md-3">
+                        <label class="form-label">&nbsp;</label>
+                        <button class="btn btn-outline-secondary w-100" onclick="clearFilters()">
+                            <i class="fas fa-times"></i> Limpar Filtros
+                        </button>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Tentativas -->
+            <div class="session-info">
+                <div class="d-flex justify-content-between align-items-center mb-3">
+                    <h5 class="mb-0"><i class="fas fa-list"></i> Tentativas de Reconhecimento</h5>
+                    <div class="d-flex gap-2">
+                        <select class="form-select form-select-sm" id="itemsPerPage" onchange="changePageSize()" style="width: auto;">
+                            <option value="10">10 por página</option>
+                            <option value="20">20 por página</option>
+                            <option value="50">50 por página</option>
+                        </select>
+                    </div>
+                </div>
+                
+                <div id="attemptsContainer">
+                    {% if attempts %}
+                        {% for attempt in attempts %}
+                    <div class="attempt-item {% if attempt.decision_accept %}attempt-success{% else %}attempt-failure{% endif %}" 
+                         data-status="{% if attempt.decision_accept %}success{% else %}failure{% endif %}"
+                         data-validation="{% if attempt.human_correct is not none %}validated{% else %}pending{% endif %}"
+                         data-audit="{% if attempt.human_correct is not none %}{% if attempt.human_correct %}{% if attempt.is_genuine and attempt.decision_accept %}tp{% elif not attempt.is_genuine and not attempt.decision_accept %}tn{% else %}ok{% endif %}{% else %}{% if attempt.is_genuine and attempt.decision_accept %}fp{% elif attempt.is_genuine and not attempt.decision_accept %}fn{% elif not attempt.is_genuine and attempt.decision_accept %}fp{% elif not attempt.is_genuine and not attempt.decision_accept %}fn{% else %}err{% endif %}{% endif %}{% else %}none{% endif %}"
+                         data-date="{{ attempt.created_at or '' }}"
+                         data-attempt-id="{{ attempt.id }}">
+                        <div class="row">
+                            <div class="col-md-8">
+                                <div class="d-flex justify-content-between align-items-start">
+                                    <div>
+                                        <h6 class="mb-1">
+                                            Tentativa #{{ loop.index }}
+                                            {% if attempt.decision_accept %}
+                                                <span class="badge badge-success ms-2">Sucesso</span>
+                                            {% else %}
+                                                <span class="badge badge-danger ms-2">Falha</span>
+                                            {% endif %}
+                                            
+                                            {% if attempt.human_correct is not none %}
+                                                <span class="badge badge-success ms-1">✓ Validado</span>
+                                                <span class="badge bg-secondary ms-1" style="background-color: #6c757d !important;">
+                                                    {% if attempt.human_correct %}
+                                                        {% if attempt.is_genuine and attempt.decision_accept %}
+                                                            TP
+                                                        {% elif not attempt.is_genuine and not attempt.decision_accept %}
+                                                            TN
+                                                        {% else %}
+                                                            OK
+                                                        {% endif %}
+                                                    {% else %}
+                                                        {% if attempt.is_genuine and attempt.decision_accept %}
+                                                            FP
+                                                        {% elif attempt.is_genuine and not attempt.decision_accept %}
+                                                            FN
+                                                        {% elif not attempt.is_genuine and attempt.decision_accept %}
+                                                            FP
+                                                        {% elif not attempt.is_genuine and not attempt.decision_accept %}
+                                                            FN
+                                                        {% else %}
+                                                            ERR
+                                                        {% endif %}
+                                                    {% endif %}
+                                                </span>
+                                            {% else %}
+                                                <span class="badge badge-warning ms-1">Pendente</span>
+                                            {% endif %}
+                                        </h6>
+                                        <p class="mb-1">
+                                            <strong>Identidade Reivindicada:</strong> {{ attempt.claimed_identity or 'N/A' }}<br>
+                                            <strong>Identidade Reconhecida:</strong> {{ attempt.recognized_identity or 'Nenhuma' }}<br>
+                                            <strong>Score:</strong> {{ attempt.score_similarity or 'N/A' }}
+                                        </p>
+                                        {% if attempt.error_message %}
+                                        <p class="mb-1 text-danger">
+                                            <strong>Erro:</strong> {{ attempt.error_message }}
+                                        </p>
+                                        {% endif %}
+                                        {% if attempt.human_notes %}
+                                        <p class="mb-0 text-info">
+                                            <strong>Observações:</strong> {{ attempt.human_notes[:100] }}{% if attempt.human_notes|length > 100 %}...{% endif %}
+                                        </p>
+                                        {% endif %}
+                                    </div>
+                                </div>
+                            </div>
+                            <div class="col-md-4 text-end">
+                                <div class="attempt-meta">
+                                    <small class="text-muted">
+                                        {{ attempt.created_at or 'Data não disponível' }}
+                                    </small>
+                                </div>
+                                <div class="attempt-actions mt-2">
+                                    <div class="btn-group" role="group">
+                                        {% if attempt.human_correct is none %}
+                                            <button class="btn btn-primary btn-sm" onclick="openAuditModal('{{ attempt.id }}')" title="Auditar Tentativa">
+                                                <i class="fas fa-clipboard-check"></i> Auditar
+                                            </button>
+                                        {% else %}
+                                            {% if attempt.human_correct %}
+                                                <button class="btn btn-success btn-sm" disabled title="Aprovado">
+                                                    <i class="fas fa-check"></i>
+                                                </button>
+                                            {% else %}
+                                                <button class="btn btn-danger btn-sm" disabled title="Reprovado">
+                                                    <i class="fas fa-times"></i>
+                                                </button>
+                                            {% endif %}
+                                        {% endif %}
+                                        <button class="btn btn-outline-primary btn-sm" onclick="editAttempt('{{ attempt.id }}')" title="Editar">
+                                            <i class="fas fa-edit"></i>
+                                        </button>
+                                    </div>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+                        {% endfor %}
+                    {% else %}
+                        <div class="text-center py-4">
+                            <i class="fas fa-inbox fa-3x text-muted mb-3"></i>
+                            <h5 class="text-muted">Nenhuma tentativa registrada</h5>
+                            <p class="text-muted">Use o botão "Capturar Frame" para começar os testes.</p>
+                        </div>
+                    {% endif %}
+                </div>
+                
+                <!-- Controles de Paginação -->
+                <div id="paginationControls" class="d-flex justify-content-between align-items-center mt-3" style="display: none !important;">
+                    <div class="pagination-info">
+                        <span id="paginationInfo" class="text-muted"></span>
+                    </div>
+                    <nav>
+                        <ul class="pagination pagination-sm mb-0" id="paginationList">
+                            <!-- Paginação será gerada dinamicamente -->
+                        </ul>
+                    </nav>
+                </div>
+            </div>
+
+            <!-- Botões de Ação -->
+            <div class="row">
+                <div class="col-12">
+                    <div class="d-flex justify-content-between">
+                        <a href="/tests/sessions" class="btn btn-outline-secondary">
+                            <i class="fas fa-arrow-left"></i> Voltar para Sessões
+                        </a>
+                        <div>
+                            <a href="/tests/analysis/{{ session_id }}" class="btn btn-outline-primary me-2">
+                                <i class="fas fa-chart-bar"></i> Análise
+                            </a>
+                            <a href="/tests/export/{{ session_id }}" class="btn btn-primary">
+                                <i class="fas fa-download"></i> Exportar
+                            </a>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- Modal de Captura -->
+    <div class="modal fade" id="captureModal" tabindex="-1" aria-labelledby="captureModalLabel" aria-hidden="true">
+        <div class="modal-dialog modal-lg">
+            <div class="modal-content">
+                <div class="modal-header bg-primary text-white">
+                    <h5 class="modal-title" id="captureModalLabel">
+                        <i class="fas fa-camera"></i> Capturar Frame para Teste
+                    </h5>
+                    <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal" aria-label="Close"></button>
+                </div>
+                <div class="modal-body">
+                    <form id="captureForm">
+                        <div class="row">
+                            <div class="col-md-6">
+                                <div class="mb-3">
+                                    <label for="claimedIdentity" class="form-label" data-bs-toggle="tooltip" data-bs-placement="top" title="Identidade que a pessoa afirma ser durante o teste de reconhecimento. É o que ela diz que é.">
+                                        <i class="fas fa-user"></i> Identidade Reivindicada <i class="fas fa-info-circle text-muted"></i>
+                                    </label>
+                                    <select class="form-control" id="claimedIdentity">
+                                        <option value="">Selecione um usuário...</option>
+                                    </select>
+                                    <div class="form-text">Ou digite manualmente: <input type="text" class="form-control mt-2" id="claimedIdentityManual" placeholder="Nome manual"></div>
+                                </div>
+                            </div>
+                            <div class="col-md-6">
+                                <div class="mb-3">
+                                    <label for="trueIdentity" class="form-label" data-bs-toggle="tooltip" data-bs-placement="top" title="Identidade real da pessoa que está sendo testada. É quem ela realmente é, independente do que ela afirma ser.">
+                                        <i class="fas fa-user-check"></i> Identidade Real <i class="fas fa-info-circle text-muted"></i>
+                                    </label>
+                                    <select class="form-control" id="trueIdentity">
+                                        <option value="">Selecione um usuário...</option>
+                                    </select>
+                                    <div class="form-text">Ou digite manualmente: <input type="text" class="form-control mt-2" id="trueIdentityManual" placeholder="Nome manual"></div>
+                                </div>
+                            </div>
+                        </div>
+                        
+                        <div class="row">
+                            <div class="col-md-6">
+                                <div class="mb-3">
+                                    <label for="cameraSelect" class="form-label">
+                                        <i class="fas fa-camera"></i> Câmera para Captura
+                                    </label>
+                                    <select class="form-control" id="cameraSelect" onchange="switchCamera()">
+                                        <option value="">Carregando câmeras...</option>
+                                    </select>
+                                    <div class="form-text">Selecione a câmera que será usada para a captura</div>
+                                </div>
+                            </div>
+                        </div>
+                        
+                        <!-- Pré-visualização da Câmera -->
+                        <div class="row">
+                            <div class="col-12">
+                                <div class="mb-3">
+                                    <label class="form-label">
+                                        <i class="fas fa-eye"></i> Pré-visualização da Câmera
+                                    </label>
+                                    <div class="camera-preview-container">
+                                        <img id="cameraPreview" src="" alt="Pré-visualização da câmera" 
+                                             style="width: 100%; max-width: 640px; height: auto; border: 2px solid #dee2e6; border-radius: 8px; display: none;">
+                                        <div id="cameraPreviewPlaceholder" class="text-center p-4" style="border: 2px dashed #dee2e6; border-radius: 8px;">
+                                            <i class="fas fa-camera fa-3x text-muted mb-3"></i>
+                                            <p class="text-muted">Selecione uma câmera para ver a pré-visualização</p>
+                                        </div>
+                                    </div>
+                                    <div class="form-text">Verifique se a câmera correta foi selecionada antes de capturar</div>
+                                </div>
+                            </div>
+                        </div>
+                        
+                        <div class="row">
+                            <div class="col-md-6">
+                                <div class="mb-3">
+                                    <label for="isGenuine" class="form-label">
+                                        <i class="fas fa-shield-alt"></i> Tipo de Tentativa
+                                    </label>
+                                    <select class="form-control" id="isGenuine">
+                                        <option value="true">Genuína (pessoa real)</option>
+                                        <option value="false">Impostor (ataque)</option>
+                                    </select>
+                                    <div class="form-text">Selecione se é uma tentativa genuína ou um ataque</div>
+                                </div>
+                            </div>
+                            <div class="col-md-6">
+                                <div class="mb-3">
+                                    <label for="threshold" class="form-label">
+                                        <i class="fas fa-sliders-h"></i> Threshold
+                                    </label>
+                                    <input type="number" class="form-control" id="threshold" 
+                                           value="{{ session.default_threshold or 0.6 }}" 
+                                           min="0.1" max="1.0" step="0.1">
+                                    <div class="form-text">Limite de similaridade para aceitar reconhecimento</div>
+                                </div>
+                            </div>
+                        </div>
+                        
+                        <div class="row">
+                            <div class="col-md-6">
+                                <div class="mb-3">
+                                    <label for="distance" class="form-label">
+                                        <i class="fas fa-ruler"></i> Distância (cm)
+                                    </label>
+                                    <input type="number" class="form-control" id="distance" 
+                                           placeholder="Ex: 50" min="10" max="200">
+                                    <div class="form-text">Distância aproximada da câmera ao sujeito</div>
+                                </div>
+                            </div>
+                            <div class="col-md-6">
+                                <div class="mb-3">
+                                    <label for="illumination" class="form-label">
+                                        <i class="fas fa-lightbulb"></i> Iluminação
+                                    </label>
+                                    <select class="form-control" id="illumination">
+                                        <option value="">Selecione...</option>
+                                        <option value="natural">Natural</option>
+                                        <option value="artificial">Artificial</option>
+                                        <option value="mixed">Mista</option>
+                                        <option value="low">Baixa</option>
+                                        <option value="high">Alta</option>
+                                    </select>
+                                </div>
+                            </div>
+                        </div>
+                        
+                        <div class="mb-3">
+                            <label for="notes" class="form-label">
+                                <i class="fas fa-sticky-note"></i> Observações
+                            </label>
+                            <textarea class="form-control" id="notes" rows="3" 
+                                      placeholder="Observações adicionais sobre esta tentativa..."></textarea>
+                        </div>
+                    </form>
+                </div>
+                <div class="modal-footer">
+                    <button type="button" class="btn btn-secondary" data-bs-dismiss="modal">
+                        <i class="fas fa-times"></i> Cancelar
+                    </button>
+                    <button type="button" class="btn btn-danger" id="stopContinuousBtn" onclick="stopContinuousCapture()" style="display: none;">
+                        <i class="fas fa-stop"></i> Encerrar Captura Contínua
+                    </button>
+                    <button type="button" class="btn btn-success" id="startContinuousBtn" onclick="startContinuousCapture()">
+                        <i class="fas fa-play"></i> Captura Contínua
+                    </button>
+                    <button type="button" class="btn btn-primary" onclick="captureFrame()">
+                        <i class="fas fa-camera"></i> Capturar e Processar
+                    </button>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- Modal de Auditoria Melhorado -->
+    <div class="modal fade" id="auditModal" tabindex="-1" aria-labelledby="auditModalLabel" aria-hidden="true">
+        <div class="modal-dialog modal-xl">
+            <div class="modal-content">
+                <div class="modal-header bg-primary text-white">
+                    <h5 class="modal-title" id="auditModalLabel">
+                        <i class="fas fa-clipboard-check"></i> Auditoria de Reconhecimento
+                    </h5>
+                    <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal" aria-label="Close"></button>
+                </div>
+                <div class="modal-body">
+                    <div class="row">
+                        <!-- Imagem Capturada -->
+                        <div class="col-md-6">
+                            <div class="card">
+                                <div class="card-header">
+                                    <h6 class="mb-0"><i class="fas fa-camera"></i> Imagem Capturada</h6>
+                                </div>
+                                <div class="card-body text-center">
+                                    <img id="auditImage" src="" alt="Imagem capturada" class="img-fluid rounded" style="max-height: 300px;">
+                                    <div class="mt-2">
+                                        <small class="text-muted" id="auditImageInfo"></small>
+                                    </div>
+                                </div>
+                            </div>
+                        </div>
+                        
+                        <!-- Informações do Sistema -->
+                        <div class="col-md-6">
+                            <div class="card">
+                                <div class="card-header">
+                                    <h6 class="mb-0"><i class="fas fa-robot"></i> Decisão do Sistema</h6>
+                                </div>
+                                <div class="card-body">
+                                    <div class="mb-3">
+                                        <strong>Identidade Reivindicada:</strong>
+                                        <span id="auditClaimedIdentity" class="badge bg-info ms-2"></span>
+                                    </div>
+                                    <div class="mb-3">
+                                        <strong>Identidade Reconhecida:</strong>
+                                        <span id="auditRecognizedIdentity" class="badge bg-secondary ms-2"></span>
+                                    </div>
+                                    <div class="mb-3">
+                                        <strong>Decisão do Sistema:</strong>
+                                        <span id="auditSystemDecision" class="badge ms-2"></span>
+                                    </div>
+                                    <div class="mb-3">
+                                        <strong>Score de Similaridade:</strong>
+                                        <span id="auditSimilarityScore" class="badge bg-warning ms-2"></span>
+                                    </div>
+                                    <div class="mb-3">
+                                        <strong>É Genuíno:</strong>
+                                        <span id="auditIsGenuine" class="badge ms-2"></span>
+                                    </div>
+                                    <div class="mb-3">
+                                        <strong>Resultado da Auditoria:</strong>
+                                        <span id="auditResult" class="badge bg-secondary ms-2">Não auditado</span>
+                                    </div>
+                                    <div class="mb-3">
+                                        <strong>Observações:</strong>
+                                        <div id="auditCurrentNotes" class="mt-1 p-2 bg-light rounded" style="min-height: 40px;">
+                                            <span class="text-muted">Nenhuma observação</span>
+                                        </div>
+                                    </div>
+                                    <div id="auditErrorMessage" class="alert alert-danger" style="display: none;">
+                                        <strong>Erro:</strong> <span id="auditErrorText"></span>
+                                    </div>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+                    
+                    <!-- Avaliação da Auditoria -->
+                    <div class="row mt-4">
+                        <div class="col-12">
+                            <div class="card">
+                                <div class="card-header">
+                                    <h6 class="mb-0"><i class="fas fa-user-check"></i> Avaliação da Auditoria</h6>
+                                </div>
+                                <div class="card-body">
+                                    <p class="text-muted mb-3">
+                                        <i class="fas fa-info-circle"></i> 
+                                        Avalie se a decisão do sistema foi correta baseada na imagem capturada e nas informações fornecidas.
+                                    </p>
+                                    
+                                    <!-- Botões de Avaliação -->
+                                    <div class="row">
+                                        <div class="col-md-3">
+                                            <button type="button" class="btn btn-success w-100 mb-2" onclick="setAuditResult('tp')" data-bs-toggle="tooltip" title="Verdadeiro Positivo: Pessoa genuína aceita corretamente">
+                                                <i class="fas fa-check-circle"></i><br>
+                                                <small>Verdadeiro Positivo (TP)</small>
+                                            </button>
+                                        </div>
+                                        <div class="col-md-3">
+                                            <button type="button" class="btn btn-danger w-100 mb-2" onclick="setAuditResult('fp')" data-bs-toggle="tooltip" title="Falso Positivo: Impostor aceito incorretamente">
+                                                <i class="fas fa-times-circle"></i><br>
+                                                <small>Falso Positivo (FP)</small>
+                                            </button>
+                                        </div>
+                                        <div class="col-md-3">
+                                            <button type="button" class="btn btn-warning w-100 mb-2" onclick="setAuditResult('tn')" data-bs-toggle="tooltip" title="Verdadeiro Negativo: Impostor rejeitado corretamente">
+                                                <i class="fas fa-shield-alt"></i><br>
+                                                <small>Verdadeiro Negativo (TN)</small>
+                                            </button>
+                                        </div>
+                                        <div class="col-md-3">
+                                            <button type="button" class="btn btn-info w-100 mb-2" onclick="setAuditResult('fn')" data-bs-toggle="tooltip" title="Falso Negativo: Pessoa genuína rejeitada incorretamente">
+                                                <i class="fas fa-exclamation-triangle"></i><br>
+                                                <small>Falso Negativo (FN)</small>
+                                            </button>
+                                        </div>
+                                    </div>
+                                    
+                                    <!-- Resultado Selecionado -->
+                                    <div id="auditResultSelected" class="mt-3" style="display: none;">
+                                        <div class="alert alert-info">
+                                            <strong>Resultado Selecionado:</strong> <span id="auditResultText"></span>
+                                        </div>
+                                    </div>
+                                    
+                                    <!-- Observações -->
+                                    <div class="mt-3">
+                                        <label for="auditNotes" class="form-label">Observações:</label>
+                                        <textarea class="form-control" id="auditNotes" rows="3" placeholder="Adicione observações sobre sua avaliação..."></textarea>
+                                    </div>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+                <div class="modal-footer">
+                    <button type="button" class="btn btn-secondary" data-bs-dismiss="modal">Cancelar</button>
+                    <button type="button" class="btn btn-primary" id="saveAuditBtn" onclick="saveAuditResult()" disabled>
+                        <i class="fas fa-save"></i> Salvar Auditoria
+                    </button>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- Modal de Confirmação de Exclusão -->
+    <div class="modal fade" id="deleteSessionModal" tabindex="-1" aria-labelledby="deleteSessionModalLabel" aria-hidden="true">
+        <div class="modal-dialog">
+            <div class="modal-content">
+                <div class="modal-header bg-danger text-white">
+                    <h5 class="modal-title" id="deleteSessionModalLabel">
+                        <i class="fas fa-exclamation-triangle"></i> Confirmar Exclusão de Sessão
+                    </h5>
+                    <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal" aria-label="Close"></button>
+                </div>
+                <div class="modal-body">
+                    <div class="alert alert-warning" role="alert">
+                        <i class="fas fa-warning"></i> <strong>Atenção!</strong> Esta ação não pode ser desfeita.
+                    </div>
+                    <p>Tem certeza que deseja excluir a sessão <strong id="sessionNameToDelete"></strong>?</p>
+                    <p class="text-muted">Esta ação irá remover:</p>
+                    <ul class="text-muted">
+                        <li>Todos os dados da sessão</li>
+                        <li>Todas as tentativas de reconhecimento</li>
+                        <li>Todas as imagens capturadas</li>
+                        <li>Todos os registros de análise</li>
+                    </ul>
+                </div>
+                <div class="modal-footer">
+                    <button type="button" class="btn btn-secondary" data-bs-dismiss="modal">
+                        <i class="fas fa-times"></i> Cancelar
+                    </button>
+                    <button type="button" class="btn btn-danger" id="confirmDeleteSessionBtn">
+                        <i class="fas fa-trash"></i> Excluir Sessão
+                    </button>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.1.3/dist/js/bootstrap.bundle.min.js"></script>
+    <script>
+        let currentAuditAttemptId = null;
+        let currentAuditResult = null;
+        let users = [];
+        let cameras = [];
+        let cameraPreviewInterval = null;
+        let continuousCaptureInterval = null;
+        
+        // Carrega usuários e câmeras quando o modal é aberto
+        document.getElementById('captureModal').addEventListener('show.bs.modal', function () {
+            loadUsers();
+            loadCameras();
+        });
+        
+        // Para a pré-visualização quando o modal é fechado
+        document.getElementById('captureModal').addEventListener('hidden.bs.modal', function () {
+            stopCameraPreview();
+            stopContinuousCapture();
+            
+            // Libera recursos da câmera quando modal é fechado
+            fetch('/tests/release_camera', {
+                method: 'POST',
+                headers: {
+                    'Content-Type': 'application/json',
+                },
+                body: JSON.stringify({})
+            })
+            .then(response => response.json())
+            .then(data => {
+                if (data.success) {
+                    console.log('Recursos da câmera liberados');
+                } else {
+                    console.error('Erro ao liberar recursos da câmera:', data.message);
+                }
+            })
+            .catch(error => {
+                console.error('Erro ao liberar recursos da câmera:', error);
+            });
+        });
+        
+        // Atualiza a barra de progresso
+        function updateProgressBar() {
+            const currentCaptures = parseInt(document.getElementById('currentCaptures').textContent) || 0;
+            const targetCaptures = parseInt(document.getElementById('targetCaptures').textContent) || 50;
+            const progress = targetCaptures > 0 ? (currentCaptures / targetCaptures * 100) : 0;
+            
+            const progressBar = document.getElementById('progressBar');
+            progressBar.style.width = progress + '%';
+            progressBar.setAttribute('aria-valuenow', progress);
+            progressBar.textContent = progress.toFixed(1) + '%';
+        }
+        
+         // Variáveis para paginação
+         let currentPage = 1;
+         let itemsPerPage = 10;
+         let allAttempts = [];
+        
+        // Função de teste para debug
+        function testOrdering() {
+            console.log('=== TESTE DE ORDENAÇÃO ===');
+            allAttempts = Array.from(document.querySelectorAll('.attempt-item'));
+            console.log('Tentativas encontradas:', allAttempts.length);
+            
+            allAttempts.forEach((attempt, index) => {
+                console.log(`  ${index + 1}. ID: ${attempt.dataset.attemptId}, Data: ${attempt.dataset.date}`);
+            });
+            
+            sortAttemptsNewestFirst();
+            displayPage(1);
+            console.log('=== TESTE CONCLUÍDO ===');
+        }
+        
+        // Atualiza a barra de progresso quando a página carrega
+        document.addEventListener('DOMContentLoaded', function() {
+            console.log('DOM carregado, inicializando...');
+            updateProgressBar();
+            checkAndFinalizeSession();
+            
+            // Aguarda um pouco para garantir que todos os elementos estejam carregados
+            setTimeout(() => {
+                console.log('Inicializando paginação...');
+                initializePagination();
+                
+                // Adiciona função de teste ao window para debug
+                window.testOrdering = testOrdering;
+                console.log('Função de teste disponível: window.testOrdering()');
+            }, 100);
+            
+            // Inicializa tooltips
+            var tooltipTriggerList = [].slice.call(document.querySelectorAll('[data-bs-toggle="tooltip"]'));
+            var tooltipList = tooltipTriggerList.map(function (tooltipTriggerEl) {
+                return new bootstrap.Tooltip(tooltipTriggerEl);
+            });
+        });
+        
+        // Inicializa a paginação
+        function initializePagination() {
+            console.log('=== INICIALIZANDO PAGINAÇÃO ===');
+            allAttempts = Array.from(document.querySelectorAll('.attempt-item'));
+            console.log('Tentativas encontradas:', allAttempts.length);
+            
+            // Debug: mostra todas as tentativas encontradas
+            allAttempts.forEach((attempt, index) => {
+                console.log(`  Tentativa ${index + 1}: ID=${attempt.dataset.attemptId}, Data=${attempt.dataset.date}`);
+            });
+            
+            if (allAttempts.length > 0) {
+                document.getElementById('paginationControls').style.display = 'flex';
+                
+                // Define itens por página padrão
+                document.getElementById('itemsPerPage').value = '10';
+                
+                // Ordena automaticamente do mais recente para o mais antigo
+                sortAttemptsNewestFirst();
+                
+                // Exibe primeira página
+                displayPage(1);
+            } else {
+                console.log('Nenhuma tentativa encontrada para paginação');
+            }
+            console.log('=== PAGINAÇÃO INICIALIZADA ===');
+        }
+        
+        // Ordena tentativas do mais recente para o mais antigo
+        function sortAttemptsNewestFirst() {
+            console.log('=== INICIANDO ORDENAÇÃO ===');
+            console.log('Total de tentativas:', allAttempts.length);
+            
+            // Debug: mostra dados antes da ordenação
+            console.log('ANTES da ordenação:');
+            allAttempts.forEach((attempt, index) => {
+                console.log(`  ${index + 1}. ID: ${attempt.dataset.attemptId}, Data: ${attempt.dataset.date}`);
+            });
+            
+            allAttempts.sort((a, b) => {
+                // Primeiro tenta ordenar por data
+                const dateA = a.dataset.date;
+                const dateB = b.dataset.date;
+                const idA = parseInt(a.dataset.attemptId) || 0;
+                const idB = parseInt(b.dataset.attemptId) || 0;
+                
+                console.log(`Comparando: A(ID:${idA}, Data:${dateA}) vs B(ID:${idB}, Data:${dateB})`);
+                
+                if (dateA && dateB) {
+                    const parsedDateA = new Date(dateA);
+                    const parsedDateB = new Date(dateB);
+                    
+                    if (!isNaN(parsedDateA.getTime()) && !isNaN(parsedDateB.getTime())) {
+                        // Mais recente primeiro (data mais recente = maior timestamp)
+                        const result = parsedDateB.getTime() - parsedDateA.getTime();
+                        console.log(`  Ordenação por data: ${result}`);
+                        return result;
+                    }
+                }
+                
+                // Fallback: ordena por ID (maior ID = mais recente)
+                const result = idB - idA;
+                console.log(`  Ordenação por ID: ${result}`);
+                return result;
+            });
+            
+            // Debug: mostra dados após a ordenação
+            console.log('APÓS a ordenação:');
+            allAttempts.forEach((attempt, index) => {
+                console.log(`  ${index + 1}. ID: ${attempt.dataset.attemptId}, Data: ${attempt.dataset.date}`);
+            });
+            
+            // Reordena fisicamente no DOM
+            reorderElementsInDOM();
+            
+            console.log('=== ORDENAÇÃO CONCLUÍDA ===');
+        }
+        
+        // Reordena elementos fisicamente no DOM
+        function reorderElementsInDOM() {
+            console.log('Reordenando elementos no DOM...');
+            
+            const container = document.getElementById('attemptsContainer');
+            if (!container) {
+                console.log('ERRO: Container attemptsContainer não encontrado!');
+                return;
+            }
+            
+            // Verifica se há elementos para reordenar
+            if (allAttempts.length === 0) {
+                console.log('Nenhum elemento para reordenar');
+                return;
+            }
+            
+            // Remove todos os elementos do container
+            const existingElements = container.querySelectorAll('.attempt-item');
+            existingElements.forEach(element => {
+                container.removeChild(element);
+            });
+            
+            console.log(`Removidos ${existingElements.length} elementos do container`);
+            
+            // Adiciona os elementos na nova ordem
+            allAttempts.forEach((attempt, index) => {
+                container.appendChild(attempt);
+                console.log(`  Adicionado: ${index + 1}. ID: ${attempt.dataset.attemptId}`);
+            });
+            
+            console.log(`Reordenação no DOM concluída: ${allAttempts.length} elementos reordenados`);
+        }
+        
+        // Altera o tamanho da página
+        function changePageSize() {
+            itemsPerPage = parseInt(document.getElementById('itemsPerPage').value);
+            currentPage = 1;
+            displayPage(currentPage);
+        }
+        
+        // Exibe uma página específica
+        function displayPage(page) {
+            currentPage = page;
+            const startIndex = (page - 1) * itemsPerPage;
+            const endIndex = startIndex + itemsPerPage;
+            const pageAttempts = allAttempts.slice(startIndex, endIndex);
+            
+            console.log(`=== EXIBINDO PÁGINA ${page} ===`);
+            console.log(`Índices: ${startIndex} a ${endIndex}`);
+            console.log(`Tentativas na página: ${pageAttempts.length}`);
+            
+            // Debug: mostra quais tentativas serão exibidas
+            pageAttempts.forEach((attempt, index) => {
+                console.log(`  Exibindo ${startIndex + index + 1}. ID: ${attempt.dataset.attemptId}, Data: ${attempt.dataset.date}`);
+            });
+            
+            // Esconde todas as tentativas
+            allAttempts.forEach(attempt => {
+                attempt.style.display = 'none';
+            });
+            
+            // Mostra apenas as tentativas da página atual
+            pageAttempts.forEach(attempt => {
+                attempt.style.display = 'block';
+            });
+            
+            updatePaginationInfo();
+            updatePaginationButtons();
+            console.log('=== PÁGINA EXIBIDA ===');
+        }
+        
+        // Atualiza informações de paginação
+        function updatePaginationInfo() {
+            const totalItems = allAttempts.length;
+            const startItem = (currentPage - 1) * itemsPerPage + 1;
+            const endItem = Math.min(currentPage * itemsPerPage, totalItems);
+            
+            document.getElementById('paginationInfo').textContent = 
+                `Mostrando ${startItem} a ${endItem} de ${totalItems} tentativas`;
+        }
+        
+        // Atualiza botões de paginação
+        function updatePaginationButtons() {
+            const totalPages = Math.ceil(allAttempts.length / itemsPerPage);
+            const paginationList = document.getElementById('paginationList');
+            
+            paginationList.innerHTML = '';
+            
+            // Botão Anterior
+            const prevLi = document.createElement('li');
+            prevLi.className = `page-item ${currentPage === 1 ? 'disabled' : ''}`;
+            prevLi.innerHTML = `<a class="page-link" href="#" onclick="displayPage(${currentPage - 1})">Anterior</a>`;
+            paginationList.appendChild(prevLi);
+            
+            // Páginas
+            const startPage = Math.max(1, currentPage - 2);
+            const endPage = Math.min(totalPages, currentPage + 2);
+            
+            for (let i = startPage; i <= endPage; i++) {
+                const pageLi = document.createElement('li');
+                pageLi.className = `page-item ${i === currentPage ? 'active' : ''}`;
+                pageLi.innerHTML = `<a class="page-link" href="#" onclick="displayPage(${i})">${i}</a>`;
+                paginationList.appendChild(pageLi);
+            }
+            
+            // Botão Próximo
+            const nextLi = document.createElement('li');
+            nextLi.className = `page-item ${currentPage === totalPages ? 'disabled' : ''}`;
+            nextLi.innerHTML = `<a class="page-link" href="#" onclick="displayPage(${currentPage + 1})">Próximo</a>`;
+            paginationList.appendChild(nextLi);
+        }
+        
+        // Verifica se a sessão deve ser finalizada automaticamente
+        function checkAndFinalizeSession() {
+            const currentCaptures = parseInt(document.getElementById('currentCaptures').textContent) || 0;
+            const targetCaptures = parseInt(document.getElementById('targetCaptures').textContent) || 50;
+            const progress = targetCaptures > 0 ? (currentCaptures / targetCaptures * 100) : 0;
+            
+            // Conta tentativas pendentes de auditoria
+            const pendingAttempts = document.querySelectorAll('.attempt-item[data-validation="pending"]').length;
+            
+            // Se progresso = 100% e não há tentativas pendentes, finaliza a sessão
+            if (progress >= 100 && pendingAttempts === 0 && !document.querySelector('.badge-warning')) {
+                finalizeSession();
+            }
+        }
+        
+        // Finaliza a sessão automaticamente
+        function finalizeSession() {
+            fetch(`/tests/sessions/{{ session_id }}/finalize`, {
+                method: 'POST',
+                headers: {
+                    'Content-Type': 'application/json',
+                },
+                body: JSON.stringify({})
+            })
+            .then(response => response.json())
+            .then(data => {
+                if (data.success) {
+                    // Atualiza o status na interface
+                    const statusElement = document.getElementById('sessionStatus');
+                    if (statusElement) {
+                        statusElement.className = 'badge badge-warning';
+                        statusElement.textContent = 'Finalizada';
+                        statusElement.removeAttribute('data-bs-toggle');
+                        statusElement.removeAttribute('title');
+                    }
+                    
+                    // Mostra notificação
+                    showAlert('success', 'Sessão finalizada automaticamente! Todas as tentativas foram auditadas e o progresso está completo.');
+                }
+            })
+            .catch(error => {
+                console.error('Erro ao finalizar sessão:', error);
+            });
+        }
+        
+        function loadUsers() {
+            console.log('Carregando usuários...');
+            fetch('/tests/users')
+                .then(response => {
+                    console.log('Resposta recebida:', response.status);
+                    return response.json();
+                })
+                .then(data => {
+                    console.log('Dados recebidos:', data);
+                    if (data.success) {
+                        users = data.users;
+                        console.log('Usuários carregados:', users);
+                        const claimedSelect = document.getElementById('claimedIdentity');
+                        const trueSelect = document.getElementById('trueIdentity');
+                        
+                        // Limpa opções existentes
+                        claimedSelect.innerHTML = '<option value="">Selecione um usuário...</option>';
+                        trueSelect.innerHTML = '<option value="">Selecione um usuário...</option>';
+                        
+                        // Adiciona usuários
+                        if (users.length > 0) {
+                            users.forEach(user => {
+                                const option1 = new Option(user.name, user.name);
+                                const option2 = new Option(user.name, user.name);
+                                claimedSelect.add(option1);
+                                trueSelect.add(option2);
+                            });
+                            console.log('Usuários adicionados aos dropdowns');
+                        } else {
+                            console.log('Nenhum usuário cadastrado encontrado');
+                            // Adiciona opção padrão
+                            const option1 = new Option('Nenhum usuário cadastrado', '');
+                            const option2 = new Option('Nenhum usuário cadastrado', '');
+                            claimedSelect.add(option1);
+                            trueSelect.add(option2);
+                        }
+                    } else {
+                        console.error('Erro na resposta:', data.message);
+                    }
+                })
+                .catch(error => {
+                    console.error('Erro ao carregar usuários:', error);
+                });
+        }
+        
+        function loadCameras() {
+            console.log('Carregando câmeras...');
+            fetch('/tests/cameras')
+                .then(response => {
+                    console.log('Resposta câmeras recebida:', response.status);
+                    return response.json();
+                })
+                .then(data => {
+                    console.log('Dados câmeras recebidos:', data);
+                    if (data.success) {
+                        cameras = data.cameras;
+                        console.log('Câmeras carregadas:', cameras);
+                        const cameraSelect = document.getElementById('cameraSelect');
+                        
+                        // Limpa opções existentes
+                        cameraSelect.innerHTML = '<option value="">Selecione uma câmera...</option>';
+                        
+                        // Adiciona câmeras disponíveis
+                        cameras.forEach(camera => {
+                            const option = new Option(
+                                camera.available ? camera.name : `${camera.name} (Indisponível)`, 
+                                camera.id
+                            );
+                            
+                            // Desabilita câmeras indisponíveis
+                            if (!camera.available) {
+                                option.disabled = true;
+                                option.style.color = '#999';
+                            }
+                            
+                            cameraSelect.add(option);
+                        });
+                        
+                        console.log('Câmeras adicionadas ao dropdown');
+                    } else {
+                        console.error('Erro na resposta câmeras:', data.message);
+                    }
+                })
+                .catch(error => {
+                    console.error('Erro ao carregar câmeras:', error);
+                });
+        }
+        
+        function switchCamera() {
+            const cameraId = document.getElementById('cameraSelect').value;
+            if (!cameraId) {
+                stopCameraPreview();
+                return;
+            }
+            
+            // Mapeia o ID da câmera para o tipo do camera_manager
+            let cameraType = 'local';
+            if (cameraId === 'ip') {
+                cameraType = 'ip';
+            } else if (cameraId.startsWith('usb_')) {
+                cameraType = cameraId; // Usa o ID específico da câmera USB
+            }
+            
+            // Mostra loading
+            const cameraSelect = document.getElementById('cameraSelect');
+            const originalValue = cameraSelect.value;
+            cameraSelect.disabled = true;
+            cameraSelect.innerHTML = '<option value="">Conectando...</option>';
+            
+            // Troca a câmera no backend
+            fetch('/tests/switch_camera', {
+                method: 'POST',
+                headers: {
+                    'Content-Type': 'application/json',
+                },
+                body: JSON.stringify({
+                    camera_id: cameraId,
+                    camera_type: cameraType
+                })
+            })
+            .then(response => response.json())
+            .then(data => {
+                if (data.success) {
+                    console.log('Câmera alterada para:', data.camera_type);
+                    
+                    // Se foi fallback, mostra aviso
+                    if (data.fallback) {
+                        alert(`⚠️ ${data.message}\n\nErro original: ${data.original_error}`);
+                    }
+                    
+                    startCameraPreview();
+                } else {
+                    console.error('Erro ao trocar câmera:', data.message);
+                    alert('❌ Erro ao trocar câmera:\n\n' + data.message);
+                }
+            })
+            .catch(error => {
+                console.error('Erro ao trocar câmera:', error);
+                alert('❌ Erro de conexão ao trocar câmera:\n\n' + error.message);
+            })
+            .finally(() => {
+                // Restaura o select
+                cameraSelect.disabled = false;
+                cameraSelect.innerHTML = '<option value="">Selecione uma câmera...</option>';
+                
+                // Adiciona câmeras disponíveis
+                cameras.forEach(camera => {
+                    if (camera.available) {
+                        const option = new Option(camera.name, camera.id);
+                        if (camera.id === originalValue) {
+                            option.selected = true;
+                        }
+                        cameraSelect.add(option);
+                    }
+                });
+            });
+        }
+        
+        function startCameraPreview() {
+            stopCameraPreview(); // Para qualquer preview anterior
+            
+            const previewImg = document.getElementById('cameraPreview');
+            const placeholder = document.getElementById('cameraPreviewPlaceholder');
+            
+            // Mostra a imagem e esconde o placeholder
+            previewImg.style.display = 'block';
+            placeholder.style.display = 'none';
+            
+            let errorCount = 0;
+            const maxErrors = 5;
+            
+            // Atualiza a imagem a cada 100ms
+            cameraPreviewInterval = setInterval(() => {
+                const timestamp = new Date().getTime();
+                previewImg.src = `/tests/camera_feed?t=${timestamp}`;
+                
+                // Trata erros de carregamento da imagem
+                previewImg.onerror = function() {
+                    errorCount++;
+                    console.log(`Erro no feed da câmera (${errorCount}/${maxErrors})`);
+                    
+                    if (errorCount >= maxErrors) {
+                        console.error('Muitos erros no feed da câmera, parando pré-visualização');
+                        stopCameraPreview();
+                        alert('❌ Erro na pré-visualização da câmera. Verifique se a câmera está funcionando.');
+                    }
+                };
+                
+                // Reset contador de erros quando imagem carrega com sucesso
+                previewImg.onload = function() {
+                    errorCount = 0;
+                };
+            }, 100);
+        }
+        
+        function stopCameraPreview() {
+            if (cameraPreviewInterval) {
+                clearInterval(cameraPreviewInterval);
+                cameraPreviewInterval = null;
+            }
+            
+            const previewImg = document.getElementById('cameraPreview');
+            const placeholder = document.getElementById('cameraPreviewPlaceholder');
+            
+            // Esconde a imagem e mostra o placeholder
+            previewImg.style.display = 'none';
+            placeholder.style.display = 'block';
+        }
+        
+        function startContinuousCapture() {
+            const cameraId = document.getElementById('cameraSelect').value;
+            if (!cameraId) {
+                alert('Por favor, selecione uma câmera primeiro');
+                return;
+            }
+            
+            // Inicia a pré-visualização se não estiver ativa
+            if (!cameraPreviewInterval) {
+                startCameraPreview();
+            }
+            
+            // Mostra/esconde botões
+            document.getElementById('startContinuousBtn').style.display = 'none';
+            document.getElementById('stopContinuousBtn').style.display = 'inline-block';
+            
+            // Inicia captura contínua a cada 2 segundos
+            continuousCaptureInterval = setInterval(() => {
+                captureContinuousFrame();
+            }, 2000);
+            
+            console.log('Captura contínua iniciada');
+        }
+        
+        function stopContinuousCapture() {
+            if (continuousCaptureInterval) {
+                clearInterval(continuousCaptureInterval);
+                continuousCaptureInterval = null;
+            }
+            
+            // Mostra/esconde botões
+            document.getElementById('startContinuousBtn').style.display = 'inline-block';
+            document.getElementById('stopContinuousBtn').style.display = 'none';
+            
+            console.log('Captura contínua encerrada');
+        }
+        
+        function captureContinuousFrame() {
+            // Coleta dados do modal (usa os mesmos dados da primeira captura)
+            let claimedIdentity = document.getElementById('claimedIdentity').value;
+            let trueIdentity = document.getElementById('trueIdentity').value;
+            
+            // Se não selecionou do dropdown, usa o campo manual
+            if (!claimedIdentity) {
+                claimedIdentity = document.getElementById('claimedIdentityManual').value;
+            }
+            if (!trueIdentity) {
+                trueIdentity = document.getElementById('trueIdentityManual').value;
+            }
+            
+            const isGenuine = document.getElementById('isGenuine').value === 'true';
+            const threshold = parseFloat(document.getElementById('threshold').value);
+            const distance = document.getElementById('distance').value;
+            const illumination = document.getElementById('illumination').value;
+            const notes = document.getElementById('notes').value;
+            const cameraId = document.getElementById('cameraSelect').value;
+            
+            // Se não há identidade reivindicada, usa a real como reivindicada
+            if (!claimedIdentity.trim() && trueIdentity.trim()) {
+                claimedIdentity = trueIdentity;
+            }
+            
+            const captureData = {
+                claimed_identity: claimedIdentity,
+                true_identity: trueIdentity,
+                is_genuine: isGenuine,
+                threshold: threshold,
+                distance_cm: distance,
+                illumination: illumination,
+                notes: notes,
+                continuous_capture: true,
+                capture_timestamp: new Date().toISOString()
+            };
+            
+            fetch(`/tests/capture/{{ session_id }}`, {
+                method: 'POST',
+                headers: {
+                    'Content-Type': 'application/json',
+                },
+                body: JSON.stringify(captureData)
+            })
+            .then(response => response.json())
+            .then(data => {
+                if (data.success) {
+                    console.log('Captura contínua realizada:', data.message);
+                    // Atualiza a lista de tentativas
+                    location.reload();
+                } else {
+                    console.error('Erro na captura contínua:', data.message);
+                }
+            })
+            .catch(error => {
+                console.error('Erro na captura contínua:', error);
+            });
+        }
+        
+        function captureFrame() {
+            // Coleta dados do modal
+            let claimedIdentity = document.getElementById('claimedIdentity').value;
+            let trueIdentity = document.getElementById('trueIdentity').value;
+            
+            // Se não selecionou do dropdown, usa o campo manual
+            if (!claimedIdentity) {
+                claimedIdentity = document.getElementById('claimedIdentityManual').value;
+            }
+            if (!trueIdentity) {
+                trueIdentity = document.getElementById('trueIdentityManual').value;
+            }
+            
+            const isGenuine = document.getElementById('isGenuine').value === 'true';
+            const threshold = parseFloat(document.getElementById('threshold').value);
+            const distance = document.getElementById('distance').value;
+            const illumination = document.getElementById('illumination').value;
+            const notes = document.getElementById('notes').value;
+            const cameraId = document.getElementById('cameraSelect').value;
+            
+            // Validação básica - permite entrada manual
+            if (!claimedIdentity.trim() && !trueIdentity.trim()) {
+                alert('Por favor, preencha pelo menos uma identidade (reivindicada ou real)');
+                return;
+            }
+            
+            // Se não há identidade reivindicada, usa a real como reivindicada
+            if (!claimedIdentity.trim() && trueIdentity.trim()) {
+                claimedIdentity = trueIdentity;
+            }
+            
+            // Mostra loading
+            const captureBtn = document.querySelector('[onclick="captureFrame()"]');
+            const originalText = captureBtn.innerHTML;
+            captureBtn.innerHTML = '<i class="fas fa-spinner fa-spin"></i> Processando...';
+            captureBtn.disabled = true;
+            
+            fetch(`/tests/capture/{{ session_id }}`, {
+                method: 'POST',
+                headers: {
+                    'Content-Type': 'application/json',
+                },
+                body: JSON.stringify({
+                    claimed_identity: claimedIdentity,
+                    true_identity: trueIdentity,
+                    is_genuine: isGenuine,
+                    threshold: threshold,
+                    distance_cm: distance,
+                    illumination: illumination,
+                    notes: notes
+                })
+            })
+            .then(response => response.json())
+            .then(data => {
+                if (data.success) {
+                    // Fecha o modal
+                    const modal = bootstrap.Modal.getInstance(document.getElementById('captureModal'));
+                    modal.hide();
+                    
+                    // Mostra sucesso
+                    showAlert('success', 'Frame capturado e processado com sucesso!');
+                    
+                    // Recarrega a página após um pequeno delay
+                    setTimeout(() => {
+                        location.reload();
+                    }, 1500);
+                } else {
+                    showAlert('danger', 'Erro ao capturar frame: ' + data.message);
+                }
+            })
+            .catch(error => {
+                showAlert('danger', 'Erro ao capturar frame: ' + error);
+            })
+            .finally(() => {
+                // Restaura botão
+                captureBtn.innerHTML = originalText;
+                captureBtn.disabled = false;
+            });
+        }
+        
+        let continuousCaptureActive = false;
+        let continuousCaptureCount = 0;
+        
+        function startContinuousCapture() {
+            // Coleta dados do modal
+            const claimedIdentity = document.getElementById('claimedIdentity').value;
+            const trueIdentity = document.getElementById('trueIdentity').value;
+            const isGenuine = document.getElementById('isGenuine').value === 'true';
+            const threshold = parseFloat(document.getElementById('threshold').value);
+            const distance = document.getElementById('distance').value;
+            const illumination = document.getElementById('illumination').value;
+            const notes = document.getElementById('notes').value;
+            
+            // Validação básica
+            if (!claimedIdentity.trim() && !trueIdentity.trim()) {
+                alert('Por favor, preencha pelo menos uma identidade (reivindicada ou real)');
+                return;
+            }
+            
+            if (continuousCaptureActive) {
+                stopContinuousCapture();
+                return;
+            }
+            
+            continuousCaptureActive = true;
+            continuousCaptureCount = 0;
+            
+            // Atualiza botão
+            const continuousBtn = document.querySelector('[onclick="startContinuousCapture()"]');
+            continuousBtn.innerHTML = '<i class="fas fa-stop"></i> Parar Captura';
+            continuousBtn.className = 'btn btn-danger';
+            
+            // Fecha o modal
+            const modal = bootstrap.Modal.getInstance(document.getElementById('captureModal'));
+            modal.hide();
+            
+            // Mostra status
+            showAlert('info', 'Captura contínua iniciada! Clique em qualquer lugar para parar.');
+            
+            // Inicia captura contínua com intervalo maior para evitar sobrecarga
+            continuousCaptureInterval = setInterval(() => {
+                if (continuousCaptureActive) {
+                    captureContinuousFrame(claimedIdentity, trueIdentity, isGenuine, threshold, distance, illumination, notes);
+                }
+            }, 3000); // Captura a cada 3 segundos para evitar sobrecarga
+        }
+        
+        function stopContinuousCapture() {
+            continuousCaptureActive = false;
+            
+            if (continuousCaptureInterval) {
+                clearInterval(continuousCaptureInterval);
+                continuousCaptureInterval = null;
+            }
+            
+            // Atualiza botão
+            const continuousBtn = document.querySelector('[onclick="startContinuousCapture()"]');
+            continuousBtn.innerHTML = '<i class="fas fa-play"></i> Captura Contínua';
+            continuousBtn.className = 'btn btn-success';
+            
+            showAlert('success', `Captura contínua finalizada! Total de ${continuousCaptureCount} frames capturados.`);
+            
+            // Recarrega a página para mostrar os novos dados
+            setTimeout(() => {
+                location.reload();
+            }, 2000);
+        }
+        
+        function captureContinuousFrame(claimedIdentity, trueIdentity, isGenuine, threshold, distance, illumination, notes) {
+            // Verifica se ainda está ativo antes de fazer a requisição
+            if (!continuousCaptureActive) {
+                return;
+            }
+            
+            const startTime = Date.now();
+            
+            // Adiciona timeout para evitar requisições que ficam pendentes
+            const controller = new AbortController();
+            const timeoutId = setTimeout(() => controller.abort(), 10000); // 10 segundos timeout
+            
+            fetch(`/tests/capture/{{ session_id }}`, {
+                method: 'POST',
+                headers: {
+                    'Content-Type': 'application/json',
+                },
+                body: JSON.stringify({
+                    claimed_identity: claimedIdentity,
+                    true_identity: trueIdentity,
+                    is_genuine: isGenuine,
+                    threshold: threshold,
+                    distance_cm: distance,
+                    illumination: illumination,
+                    notes: notes + ` (Captura contínua #${continuousCaptureCount + 1})`,
+                    continuous_capture: true,
+                    capture_timestamp: new Date().toISOString()
+                }),
+                signal: controller.signal
+            })
+            .then(response => {
+                clearTimeout(timeoutId);
+                if (!response.ok) {
+                    throw new Error(`HTTP ${response.status}: ${response.statusText}`);
+                }
+                return response.json();
+            })
+            .then(data => {
+                const endTime = Date.now();
+                const captureTime = endTime - startTime;
+                
+                if (data.success) {
+                    continuousCaptureCount++;
+                    console.log(`Captura ${continuousCaptureCount} realizada em ${captureTime}ms`);
+                    
+                    // Atualiza contador na tela
+                    updateContinuousCounter();
+                } else {
+                    console.error('Erro na captura contínua:', data.message);
+                    // Se houver muitos erros, para a captura
+                    if (continuousCaptureCount > 0 && continuousCaptureCount % 5 === 0) {
+                        showAlert('warning', 'Muitos erros detectados. Parando captura contínua.');
+                        stopContinuousCapture();
+                    }
+                }
+            })
+            .catch(error => {
+                clearTimeout(timeoutId);
+                console.error('Erro na captura contínua:', error);
+                
+                // Se for erro de conexão, para a captura
+                if (error.name === 'AbortError' || error.message.includes('ERR_CONNECTION')) {
+                    showAlert('danger', 'Erro de conexão detectado. Parando captura contínua.');
+                    stopContinuousCapture();
+                }
+            });
+        }
+        
+        function updateContinuousCounter() {
+            // Cria ou atualiza contador na tela
+            let counter = document.getElementById('continuousCounter');
+            if (!counter) {
+                counter = document.createElement('div');
+                counter.id = 'continuousCounter';
+                counter.className = 'alert alert-info position-fixed';
+                counter.style.cssText = 'top: 80px; right: 20px; z-index: 9999; min-width: 200px;';
+                document.body.appendChild(counter);
+            }
+            
+            counter.innerHTML = `
+                <i class="fas fa-camera"></i> Captura Contínua Ativa<br>
+                <strong>${continuousCaptureCount}</strong> frames capturados<br>
+                <small>Clique para parar</small>
+            `;
+            
+            // Adiciona evento de clique para parar
+            counter.onclick = stopContinuousCapture;
+        }
+        
+        function showAlert(type, message) {
+            const alertDiv = document.createElement('div');
+            alertDiv.className = `alert alert-${type} alert-dismissible fade show position-fixed`;
+            alertDiv.style.cssText = 'top: 20px; right: 20px; z-index: 9999; min-width: 300px;';
+            alertDiv.innerHTML = `
+                ${message}
+                <button type="button" class="btn-close" data-bs-dismiss="alert"></button>
+            `;
+            document.body.appendChild(alertDiv);
+            
+            // Remove automaticamente após 5 segundos
+            setTimeout(() => {
+                if (alertDiv.parentNode) {
+                    alertDiv.parentNode.removeChild(alertDiv);
+                }
+            }, 5000);
+        }
+
+        function approveAttempt(attemptId) {
+            if (confirm('Aprovar esta tentativa?')) {
+                updateAttempt(attemptId, true, 'Aprovado pelo auditor');
+            }
+        }
+        
+        function rejectAttempt(attemptId) {
+            if (confirm('Reprovar esta tentativa?')) {
+                updateAttempt(attemptId, false, 'Reprovado pelo auditor');
+            }
+        }
+        
+        function updateAttempt(attemptId, humanCorrect, humanNotes = '') {
+            fetch(`/tests/attempts/${attemptId}`, {
+                method: 'PUT',
+                headers: {
+                    'Content-Type': 'application/json',
+                },
+                body: JSON.stringify({
+                    human_correct: humanCorrect,
+                    human_notes: humanNotes
+                })
+            })
+            .then(response => response.json())
+            .then(data => {
+                if (data.success) {
+                    showAlert('success', 'Tentativa atualizada com sucesso!');
+                    // Recarrega apenas a seção específica
+                    setTimeout(() => {
+                        location.reload();
+                    }, 1000);
+                } else {
+                    showAlert('danger', 'Erro ao atualizar tentativa: ' + data.message);
+                }
+            })
+            .catch(error => {
+                showAlert('danger', 'Erro ao atualizar tentativa: ' + error);
+            });
+        }
+        
+        // Funções para o modal de auditoria melhorado
+        function openAuditModal(attemptId) {
+            currentAuditAttemptId = attemptId;
+            currentAuditResult = null;
+            
+            // Busca dados da tentativa
+            fetch(`/tests/attempts/${attemptId}`)
+                .then(response => response.json())
+                .then(data => {
+                    if (data.success) {
+                        const attempt = data.attempt;
+                        
+                        // Preenche informações do sistema
+                        document.getElementById('auditClaimedIdentity').textContent = attempt.claimed_identity || 'N/A';
+                        document.getElementById('auditRecognizedIdentity').textContent = attempt.recognized_identity || 'N/A';
+                        document.getElementById('auditSystemDecision').textContent = attempt.decision_accept ? 'Aceito' : 'Rejeitado';
+                        document.getElementById('auditSystemDecision').className = attempt.decision_accept ? 'badge bg-success ms-2' : 'badge bg-danger ms-2';
+                        document.getElementById('auditSimilarityScore').textContent = attempt.score_similarity ? attempt.score_similarity.toFixed(3) : 'N/A';
+                        document.getElementById('auditIsGenuine').textContent = attempt.is_genuine ? 'Sim' : 'Não';
+                        document.getElementById('auditIsGenuine').className = attempt.is_genuine ? 'badge bg-success ms-2' : 'badge bg-warning ms-2';
+                        
+                        // Exibe resultado da auditoria
+                        if (attempt.human_correct !== null) {
+                            let auditResult = 'Não auditado';
+                            let auditClass = 'badge bg-secondary ms-2';
+                            
+                            if (attempt.human_correct) {
+                                if (attempt.is_genuine && attempt.decision_accept) {
+                                    auditResult = 'TP (Verdadeiro Positivo)';
+                                    auditClass = 'badge bg-success ms-2';
+                                } else if (!attempt.is_genuine && !attempt.decision_accept) {
+                                    auditResult = 'TN (Verdadeiro Negativo)';
+                                    auditClass = 'badge bg-success ms-2';
+                                } else {
+                                    auditResult = 'OK';
+                                    auditClass = 'badge bg-info ms-2';
+                                }
+                            } else {
+                                if (attempt.is_genuine && attempt.decision_accept) {
+                                    auditResult = 'FP (Falso Positivo)';
+                                    auditClass = 'badge bg-danger ms-2';
+                                } else if (attempt.is_genuine && !attempt.decision_accept) {
+                                    auditResult = 'FN (Falso Negativo)';
+                                    auditClass = 'badge bg-warning ms-2';
+                                } else if (!attempt.is_genuine && attempt.decision_accept) {
+                                    auditResult = 'FP (Falso Positivo)';
+                                    auditClass = 'badge bg-danger ms-2';
+                                } else if (!attempt.is_genuine && !attempt.decision_accept) {
+                                    auditResult = 'FN (Falso Negativo)';
+                                    auditClass = 'badge bg-warning ms-2';
+                                } else {
+                                    auditResult = 'ERR';
+                                    auditClass = 'badge bg-danger ms-2';
+                                }
+                            }
+                            
+                            document.getElementById('auditResult').textContent = auditResult;
+                            document.getElementById('auditResult').className = auditClass;
+                        } else {
+                            document.getElementById('auditResult').textContent = 'Não auditado';
+                            document.getElementById('auditResult').className = 'badge bg-secondary ms-2';
+                        }
+                        
+                        // Exibe observações atuais
+                        if (attempt.human_notes) {
+                            document.getElementById('auditCurrentNotes').innerHTML = `<span>${attempt.human_notes}</span>`;
+                        } else {
+                            document.getElementById('auditCurrentNotes').innerHTML = '<span class="text-muted">Nenhuma observação</span>';
+                        }
+                        
+                        // Mostra erro se houver
+                        if (attempt.error_message) {
+                            document.getElementById('auditErrorText').textContent = attempt.error_message;
+                            document.getElementById('auditErrorMessage').style.display = 'block';
+                        } else {
+                            document.getElementById('auditErrorMessage').style.display = 'none';
+                        }
+                        
+                        // Carrega imagem se disponível
+                        if (attempt.image_path) {
+                            // Extrai o nome do arquivo do caminho completo
+                            const filename = attempt.image_path.split('/').pop();
+                            document.getElementById('auditImageInfo').textContent = `Carregando imagem: ${filename}...`;
+                            
+                            // Faz requisição para obter URL da imagem
+                            fetch(`/tests/images/${filename}`)
+                                .then(response => response.json())
+                                .then(data => {
+                                    if (data.success) {
+                                        document.getElementById('auditImage').src = data.image_url;
+                                        document.getElementById('auditImageInfo').textContent = `Imagem: ${filename}`;
+                                    } else {
+                                        throw new Error(data.message || 'Erro ao carregar imagem');
+                                    }
+                                })
+                                .catch(error => {
+                                    console.log('Erro ao carregar imagem:', error);
+                                    document.getElementById('auditImage').src = 'data:image/svg+xml;base64,PHN2ZyB3aWR0aD0iMzAwIiBoZWlnaHQ9IjIwMCIgeG1sbnM9Imh0dHA6Ly93d3cudzMub3JnLzIwMDAvc3ZnIj48cmVjdCB3aWR0aD0iMTAwJSIgaGVpZ2h0PSIxMDAlIiBmaWxsPSIjZGRkIi8+PHRleHQgeD0iNTAlIiB5PSI1MCUiIGZvbnQtZmFtaWx5PSJBcmlhbCIgZm9udC1zaXplPSIxNCIgZmlsbD0iIzk5OSIgdGV4dC1hbmNob3I9Im1pZGRsZSIgZHk9Ii4zZW0iPkltYWdlbSBuw6NvIGVuY29udHJhZGE8L3RleHQ+PC9zdmc+';
+                                    document.getElementById('auditImageInfo').textContent = 'Imagem não encontrada';
+                                });
+                        } else {
+                            document.getElementById('auditImage').src = 'data:image/svg+xml;base64,PHN2ZyB3aWR0aD0iMzAwIiBoZWlnaHQ9IjIwMCIgeG1sbnM9Imh0dHA6Ly93d3cudzMub3JnLzIwMDAvc3ZnIj48cmVjdCB3aWR0aD0iMTAwJSIgaGVpZ2h0PSIxMDAlIiBmaWxsPSIjZGRkIi8+PHRleHQgeD0iNTAlIiB5PSI1MCUiIGZvbnQtZmFtaWx5PSJBcmlhbCIgZm9udC1zaXplPSIxNCIgZmlsbD0iIzk5OSIgdGV4dC1hbmNob3I9Im1pZGRsZSIgZHk9Ii4zZW0iPkltYWdlbSBuw6NvIGRpc3BvbsOtdmVsPC90ZXh0Pjwvc3ZnPg==';
+                            document.getElementById('auditImageInfo').textContent = 'Imagem não disponível';
+                        }
+                        
+                        // Limpa seleção anterior
+                        document.getElementById('auditResultSelected').style.display = 'none';
+                        document.getElementById('saveAuditBtn').disabled = true;
+                        document.getElementById('auditNotes').value = '';
+                        
+                        // Abre o modal
+                        const modal = new bootstrap.Modal(document.getElementById('auditModal'));
+                        modal.show();
+                        
+                        // Inicializa tooltips
+                        var tooltipTriggerList = [].slice.call(document.querySelectorAll('[data-bs-toggle="tooltip"]'));
+                        var tooltipList = tooltipTriggerList.map(function (tooltipTriggerEl) {
+                            return new bootstrap.Tooltip(tooltipTriggerEl);
+                        });
+                    } else {
+                        showAlert('danger', 'Erro ao carregar dados da tentativa: ' + data.message);
+                    }
+                })
+                .catch(error => {
+                    showAlert('danger', 'Erro ao carregar dados da tentativa: ' + error);
+                });
+        }
+        
+        function setAuditResult(result) {
+            currentAuditResult = result;
+            
+            // Remove seleção anterior
+            document.querySelectorAll('#auditModal .btn').forEach(btn => {
+                btn.classList.remove('active', 'audit-btn-selected');
+            });
+            
+            // Adiciona seleção atual com destaque
+            event.target.classList.add('active', 'audit-btn-selected');
+            
+            // Define textos e cores
+            const resultTexts = {
+                'tp': 'Verdadeiro Positivo (TP) - Pessoa genuína aceita corretamente',
+                'fp': 'Falso Positivo (FP) - Impostor aceito incorretamente',
+                'tn': 'Verdadeiro Negativo (TN) - Impostor rejeitado corretamente',
+                'fn': 'Falso Negativo (FN) - Pessoa genuína rejeitada incorretamente'
+            };
+            
+            document.getElementById('auditResultText').textContent = resultTexts[result];
+            document.getElementById('auditResultSelected').style.display = 'block';
+            document.getElementById('saveAuditBtn').disabled = false;
+            
+            // Adiciona animação de confirmação
+            event.target.style.animation = 'pulse 0.6s ease-in-out';
+            setTimeout(() => {
+                event.target.style.animation = '';
+            }, 600);
+        }
+        
+        function saveAuditResult() {
+            if (!currentAuditResult || !currentAuditAttemptId) {
+                showAlert('warning', 'Por favor, selecione um resultado antes de salvar.');
+                return;
+            }
+            
+            const notes = document.getElementById('auditNotes').value;
+            
+            // Converte resultado para human_correct
+            // TP e TN = correto (true), FP e FN = incorreto (false)
+            const humanCorrect = (currentAuditResult === 'tp' || currentAuditResult === 'tn');
+            
+            // Mostra loading
+            const saveBtn = document.getElementById('saveAuditBtn');
+            const originalText = saveBtn.innerHTML;
+            saveBtn.innerHTML = '<i class="fas fa-spinner fa-spin"></i> Salvando...';
+            saveBtn.disabled = true;
+            
+            // Salva no Firebase
+            fetch(`/tests/attempts/${currentAuditAttemptId}`, {
+                method: 'PUT',
+                headers: {
+                    'Content-Type': 'application/json',
+                },
+                body: JSON.stringify({
+                    human_correct: humanCorrect,
+                    human_notes: notes
+                })
+            })
+            .then(response => response.json())
+            .then(data => {
+                if (data.success) {
+                    showAlert('success', 'Auditoria salva com sucesso!');
+                    // Fecha o modal
+                    const modal = bootstrap.Modal.getInstance(document.getElementById('auditModal'));
+                    modal.hide();
+                    // Recarrega a página para mostrar as mudanças
+                    setTimeout(() => {
+                        location.reload();
+                    }, 1500);
+                } else {
+                    showAlert('danger', 'Erro ao salvar auditoria: ' + data.message);
+                }
+            })
+            .catch(error => {
+                showAlert('danger', 'Erro ao salvar auditoria: ' + error);
+            })
+            .finally(() => {
+                // Restaura botão
+                saveBtn.innerHTML = originalText;
+                saveBtn.disabled = false;
+            });
+        }
+        
+        // Função de compatibilidade para edição
+        function editAttempt(attemptId) {
+            openAuditModal(attemptId);
+        }
+        
+         // Funções de filtro
+         function filterAttempts() {
+             const statusFilter = document.getElementById('statusFilter').value;
+             const validationFilter = document.getElementById('validationFilter').value;
+             const auditFilter = document.getElementById('auditFilter').value;
+             
+             // Filtra as tentativas
+             allAttempts = Array.from(document.querySelectorAll('.attempt-item')).filter(attempt => {
+                 const status = attempt.dataset.status;
+                 const validation = attempt.dataset.validation;
+                 const audit = attempt.dataset.audit;
+                 
+                 let show = true;
+                 
+                 if (statusFilter && status !== statusFilter) {
+                     show = false;
+                 }
+                 
+                 if (validationFilter && validation !== validationFilter) {
+                     show = false;
+                 }
+                 
+                 if (auditFilter && audit !== auditFilter) {
+                     show = false;
+                 }
+                 
+                 return show;
+             });
+             
+             // Reaplica ordenação e paginação
+             currentPage = 1;
+             sortAttemptsNewestFirst();
+             displayPage(1);
+         }
+         
+         function clearFilters() {
+             document.getElementById('statusFilter').value = '';
+             document.getElementById('validationFilter').value = '';
+             document.getElementById('auditFilter').value = '';
+             
+             // Restaura todas as tentativas
+             allAttempts = Array.from(document.querySelectorAll('.attempt-item'));
+             currentPage = 1;
+             sortAttemptsNewestFirst();
+             displayPage(1);
+         }
+        
+        // Carrega sessões recentes no dropdown e inicializa tooltips
+        document.addEventListener('DOMContentLoaded', function() {
+            loadRecentSessions();
+            
+            // Inicializa tooltips
+            var tooltipTriggerList = [].slice.call(document.querySelectorAll('[data-bs-toggle="tooltip"]'));
+            var tooltipList = tooltipTriggerList.map(function (tooltipTriggerEl) {
+                return new bootstrap.Tooltip(tooltipTriggerEl);
+            });
+        });
+
+        let currentSessionIdToDelete = null;
+
+        function deleteSession(sessionId, sessionTitle) {
+            currentSessionIdToDelete = sessionId;
+            document.getElementById('sessionNameToDelete').innerText = sessionTitle;
+            const deleteModal = new bootstrap.Modal(document.getElementById('deleteSessionModal'));
+            deleteModal.show();
+        }
+
+        document.getElementById('confirmDeleteSessionBtn').addEventListener('click', function() {
+            if (currentSessionIdToDelete) {
+                // Mostra loading
+                const btn = this;
+                const originalText = btn.innerHTML;
+                btn.innerHTML = '<i class="fas fa-spinner fa-spin"></i> Excluindo...';
+                btn.disabled = true;
+
+                fetch(`/tests/sessions/${currentSessionIdToDelete}/delete`, {
+                    method: 'POST',
+                    headers: {
+                        'Content-Type': 'application/json',
+                    },
+                    body: JSON.stringify({})
+                })
+                .then(response => response.json())
+                .then(data => {
+                    if (data.success) {
+                        // Mostra mensagem de sucesso
+                        alert('Sessão excluída com sucesso!');
+                        // Redireciona para a lista de sessões
+                        window.location.href = '/tests/sessions';
+                    } else {
+                        alert('Erro ao excluir sessão: ' + data.message);
+                    }
+                })
+                .catch(error => {
+                    console.error('Erro:', error);
+                    alert('Erro ao excluir sessão.');
+                })
+                .finally(() => {
+                    // Restaura o botão
+                    btn.innerHTML = originalText;
+                    btn.disabled = false;
+                    // Fecha o modal
+                    const deleteModal = bootstrap.Modal.getInstance(document.getElementById('deleteSessionModal'));
+                    deleteModal.hide();
+                });
+            }
+        });
+        
+        function loadRecentSessions() {
+            const recentSessionsList = document.getElementById('recentSessionsList');
+            
+            // Simula carregamento das sessões (você pode implementar uma chamada AJAX real aqui)
+            const sessions = [
+                // Adicione aqui as sessões disponíveis
+            ];
+            
+            if (sessions.length > 0) {
+                recentSessionsList.innerHTML = '';
+                sessions.forEach(session => {
+                    const li = document.createElement('li');
+                    li.innerHTML = `
+                        <a class="dropdown-item" href="/tests/sessions/${session.id}">
+                            <i class="fas fa-clipboard-list me-2"></i>
+                            <div>
+                                <div class="fw-bold">${session.title}</div>
+                                <small class="text-muted">${session.operator}</small>
+                            </div>
+                        </a>
+                    `;
+                    recentSessionsList.appendChild(li);
+                });
+            } else {
+                recentSessionsList.innerHTML = '<li><span class="dropdown-item-text text-muted">Nenhuma sessão encontrada</span></li>';
+            }
+        }
+    </script>
+</body>
+</html>

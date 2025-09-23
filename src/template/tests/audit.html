@@ -1,0 +1,910 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Auditoria de Tentativas - Sistema de Reconhecimento Facial</title>
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.1.3/dist/css/bootstrap.min.css" rel="stylesheet">
+    <link href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.0.0/css/all.min.css" rel="stylesheet">
+    <style>
+        .audit-header {
+            background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+            color: white;
+            border-radius: 15px;
+            padding: 25px;
+            margin-bottom: 20px;
+        }
+        .attempt-item {
+            background: white;
+            border-radius: 10px;
+            padding: 20px;
+            margin-bottom: 15px;
+            box-shadow: 0 2px 4px rgba(0, 0, 0, 0.1);
+            border-left: 4px solid #667eea;
+        }
+        .attempt-success {
+            border-left-color: #28a745;
+        }
+        .attempt-failure {
+            border-left-color: #dc3545;
+        }
+        .attempt-pending {
+            border-left-color: #ffc107;
+        }
+        .btn-primary {
+            background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+            border: none;
+            border-radius: 25px;
+            padding: 10px 30px;
+        }
+        .btn-sm {
+            padding: 5px 15px;
+            font-size: 0.8rem;
+        }
+        .badge-success {
+            background-color: #28a745;
+        }
+        .badge-danger {
+            background-color: #dc3545;
+        }
+        .badge-warning {
+            background-color: #ffc107;
+            color: #212529;
+        }
+        .badge-secondary {
+            background-color: #6c757d;
+        }
+        .filter-section {
+            background: white;
+            border-radius: 15px;
+            box-shadow: 0 4px 6px rgba(0, 0, 0, 0.1);
+            padding: 25px;
+            margin-bottom: 20px;
+        }
+        .audit-btn-selected {
+            transform: scale(1.05);
+            box-shadow: 0 4px 8px rgba(0, 0, 0, 0.3);
+            border: 3px solid #fff !important;
+        }
+        .audit-btn-selected.btn-success {
+            background: linear-gradient(135deg, #28a745 0%, #20c997 100%) !important;
+        }
+        .audit-btn-selected.btn-danger {
+            background: linear-gradient(135deg, #dc3545 0%, #e74c3c 100%) !important;
+        }
+        .audit-btn-selected.btn-warning {
+            background: linear-gradient(135deg, #ffc107 0%, #f39c12 100%) !important;
+        }
+        .audit-btn-selected.btn-info {
+            background: linear-gradient(135deg, #17a2b8 0%, #3498db 100%) !important;
+        }
+        @keyframes pulse {
+            0% { transform: scale(1); }
+            50% { transform: scale(1.1); }
+            100% { transform: scale(1.05); }
+        }
+    </style>
+</head>
+<body>
+    <div class="container-fluid">
+        <div class="row">
+            <div class="col-12">
+                <nav class="navbar navbar-expand-lg navbar-dark" style="background: linear-gradient(135deg, #2c3e50 0%, #34495e 100%); box-shadow: 0 2px 10px rgba(0,0,0,0.1);">
+                    <div class="container-fluid">
+                        <a class="navbar-brand fw-bold" href="/" style="font-size: 1.3rem;">
+                            <i class="fas fa-video me-2"></i> Sistema de Reconhecimento Facial
+                        </a>
+                        <button class="navbar-toggler" type="button" data-bs-toggle="collapse" data-bs-target="#navbarNav">
+                            <span class="navbar-toggler-icon"></span>
+                        </button>
+                        <div class="collapse navbar-collapse" id="navbarNav">
+                            <div class="navbar-nav ms-auto">
+                                <a class="nav-link" href="/">
+                                    <i class="fas fa-home me-1"></i> Início
+                                </a>
+                                <a class="nav-link" href="/tests">
+                                    <i class="fas fa-tachometer-alt me-1"></i> Dashboard
+                                </a>
+                                <div class="nav-item dropdown">
+                                    <a class="nav-link dropdown-toggle" href="#" id="sessionsDropdown" role="button" data-bs-toggle="dropdown" aria-expanded="false">
+                                        <i class="fas fa-list me-1"></i> Sessões
+                                    </a>
+                                    <ul class="dropdown-menu dropdown-menu-end" aria-labelledby="sessionsDropdown" id="sessionsDropdownMenu">
+                                        <li><a class="dropdown-item" href="/tests/sessions"><i class="fas fa-list me-2"></i>Todas as Sessões</a></li>
+                                        <li><hr class="dropdown-divider"></li>
+                                        <li><span class="dropdown-item-text text-muted">Sessões Recentes:</span></li>
+                                        <div id="recentSessionsList">
+                                            <li><span class="dropdown-item-text text-muted">Carregando...</span></li>
+                                        </div>
+                                    </ul>
+                                </div>
+                                <a class="nav-link" href="/tests/ranking">
+                                    <i class="fas fa-trophy me-1"></i> Ranking
+                                </a>
+                            </div>
+                        </div>
+                    </div>
+                </nav>
+            </div>
+        </div>
+
+        <div class="container mt-4">
+            <div class="row">
+                <div class="col-12">
+                    <div class="mb-4">
+                        <h1 class="mb-0">
+                            <i class="fas fa-clipboard-check"></i> Auditoria de Tentativas
+                        </h1>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Cabeçalho -->
+            <div class="audit-header">
+                <div class="row">
+                    <div class="col-md-8">
+                        <h2>Revisão e Validação de Resultados</h2>
+                        <p class="mb-0">Revise e valide os resultados das tentativas de reconhecimento facial</p>
+                    </div>
+                    <div class="col-md-4 text-end">
+                        <div class="audit-stats">
+                            <div class="row">
+                                <div class="col-6">
+                                    <h4>{{ attempts|length }}</h4>
+                                    <small>Total de Tentativas</small>
+                                </div>
+                                <div class="col-6">
+                                    <h4>{{ attempts|selectattr('decision_accept')|list|length }}</h4>
+                                    <small>Sucessos</small>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Filtros -->
+            <div class="filter-section">
+                <h5><i class="fas fa-filter"></i> Filtros</h5>
+                <div class="row">
+                    <div class="col-md-3">
+                        <select class="form-control" id="statusFilter" onchange="filterAttempts()">
+                            <option value="">Todos os Status</option>
+                            <option value="success">Sucesso</option>
+                            <option value="failure">Falha</option>
+                            <option value="pending">Pendente</option>
+                        </select>
+                    </div>
+                    <div class="col-md-3">
+                        <select class="form-control" id="validationFilter" onchange="filterAttempts()">
+                            <option value="">Todas as Validações</option>
+                            <option value="validated">Validado</option>
+                            <option value="not_validated">Não Validado</option>
+                        </select>
+                    </div>
+                    <div class="col-md-3">
+                        <select class="form-control" id="sessionFilter" onchange="filterAttempts()">
+                            <option value="">Todas as Sessões</option>
+                            {% for session in sessions %}
+                                <option value="{{ session.id }}">{{ session.title }} ({{ session.operator_name }})</option>
+                            {% endfor %}
+                        </select>
+                    </div>
+                    <div class="col-md-3">
+                        <input type="text" class="form-control" id="identityFilter" placeholder="Filtrar por identidade..." onkeyup="filterAttempts()">
+                    </div>
+                </div>
+                <div class="row mt-2">
+                    <div class="col-md-3">
+                        <button class="btn btn-outline-secondary w-100" onclick="clearFilters()">
+                            <i class="fas fa-times"></i> Limpar Filtros
+                        </button>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Lista de Tentativas -->
+            <div class="filter-section">
+                <h5><i class="fas fa-list"></i> Tentativas de Reconhecimento</h5>
+                
+                {% if attempts %}
+                    <div id="attemptsList">
+                        {% for attempt in attempts %}
+                        <div class="attempt-item {% if attempt.decision_accept %}attempt-success{% else %}attempt-failure{% endif %} {% if attempt.human_correct is none %}attempt-pending{% endif %}" 
+                             data-status="{% if attempt.decision_accept %}success{% else %}failure{% endif %}"
+                             data-validation="{% if attempt.human_correct is not none %}validated{% else %}not_validated{% endif %}"
+                             data-identity="{{ (attempt.claimed_identity or '')|lower }}"
+                             data-session="{{ attempt.session_id }}">
+                            <div class="row">
+                                <div class="col-md-8">
+                                    <div class="d-flex justify-content-between align-items-start">
+                                        <div>
+                                            <h6 class="mb-1">
+                                                Tentativa #{{ loop.index }}
+                                                {% if attempt.decision_accept %}
+                                                    <span class="badge badge-success ms-2">Sucesso</span>
+                                                {% else %}
+                                                    <span class="badge badge-danger ms-2">Falha</span>
+                                                {% endif %}
+                                                
+                                                {% if attempt.human_correct is not none %}
+                                                    <span class="badge badge-success ms-1">✓ Validado</span>
+                                                    <span class="badge badge-secondary ms-1">
+                                                        {% if attempt.human_correct %}
+                                                            {% if attempt.is_genuine and attempt.decision_accept %}
+                                                                TP
+                                                            {% elif not attempt.is_genuine and not attempt.decision_accept %}
+                                                                TN
+                                                            {% else %}
+                                                                OK
+                                                            {% endif %}
+                                                        {% else %}
+                                                            {% if attempt.is_genuine and attempt.decision_accept %}
+                                                                FP
+                                                            {% elif attempt.is_genuine and not attempt.decision_accept %}
+                                                                FN
+                                                            {% elif not attempt.is_genuine and attempt.decision_accept %}
+                                                                FP
+                                                            {% elif not attempt.is_genuine and not attempt.decision_accept %}
+                                                                FN
+                                                            {% else %}
+                                                                ERR
+                                                            {% endif %}
+                                                        {% endif %}
+                                                    </span>
+                                                {% else %}
+                                                    <span class="badge badge-warning ms-1">Pendente</span>
+                                                {% endif %}
+                                            </h6>
+                                            <p class="mb-1">
+                                                <strong>Sessão:</strong> {{ attempt.session_id }}<br>
+                                                <strong>Identidade Reivindicada:</strong> {{ attempt.claimed_identity or 'N/A' }}<br>
+                                                <strong>Identidade Reconhecida:</strong> {{ attempt.recognized_identity or 'Nenhuma' }}<br>
+                                                <strong>Score:</strong> {{ attempt.score_similarity or 'N/A' }}
+                                            </p>
+                                            {% if attempt.error_message %}
+                                            <p class="mb-1 text-danger">
+                                                <strong>Erro:</strong> {{ attempt.error_message }}
+                                            </p>
+                                            {% endif %}
+                                            {% if attempt.human_notes %}
+                                            <p class="mb-0 text-info">
+                                                <strong>Observações:</strong> {{ attempt.human_notes }}
+                                            </p>
+                                            {% endif %}
+                                        </div>
+                                    </div>
+                                </div>
+                                <div class="col-md-4 text-end">
+                                    <div class="attempt-meta">
+                                        <small class="text-muted">
+                                            {{ attempt.created_at or 'Data não disponível' }}
+                                        </small>
+                                    </div>
+                                    <div class="attempt-actions mt-2">
+                                        <div class="btn-group" role="group">
+                                            {% if attempt.human_correct is none %}
+                                                <button class="btn btn-primary btn-sm" onclick="openAuditModal('{{ attempt.id }}')" title="Auditar Tentativa">
+                                                    <i class="fas fa-clipboard-check"></i> Auditar
+                                                </button>
+                                            {% else %}
+                                                {% if attempt.human_correct %}
+                                                    <button class="btn btn-success btn-sm" disabled title="Aprovado">
+                                                        <i class="fas fa-check"></i>
+                                                    </button>
+                                                {% else %}
+                                                    <button class="btn btn-danger btn-sm" disabled title="Reprovado">
+                                                        <i class="fas fa-times"></i>
+                                                    </button>
+                                                {% endif %}
+                                            {% endif %}
+                                            <button class="btn btn-outline-primary btn-sm" onclick="editAttempt('{{ attempt.id }}')" title="Editar">
+                                                <i class="fas fa-edit"></i>
+                                            </button>
+                                            <button class="btn btn-outline-danger btn-sm" onclick="deleteAttempt('{{ attempt.id }}')" title="Excluir">
+                                                <i class="fas fa-trash"></i>
+                                            </button>
+                                        </div>
+                                    </div>
+                                </div>
+                            </div>
+                        </div>
+                        {% endfor %}
+                    </div>
+                {% else %}
+                    <div class="text-center py-4">
+                        <i class="fas fa-inbox fa-3x text-muted mb-3"></i>
+                        <h5 class="text-muted">Nenhuma tentativa encontrada</h5>
+                        <p class="text-muted">Crie uma sessão de teste e capture alguns frames para começar a auditoria.</p>
+                        <a href="/tests/sessions/new" class="btn btn-primary">
+                            <i class="fas fa-plus"></i> Criar Sessão
+                        </a>
+                    </div>
+                {% endif %}
+            </div>
+
+            <!-- Botões de Ação -->
+            <div class="row">
+                <div class="col-12 text-end">
+                    <button class="btn btn-info" onclick="exportAudit()">
+                        <i class="fas fa-download"></i> Exportar Auditoria
+                    </button>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- Modal de Confirmação de Exclusão -->
+    <div class="modal fade" id="deleteConfirmModal" tabindex="-1" aria-labelledby="deleteConfirmModalLabel" aria-hidden="true">
+        <div class="modal-dialog">
+            <div class="modal-content">
+                <div class="modal-header bg-danger text-white">
+                    <h5 class="modal-title" id="deleteConfirmModalLabel">
+                        <i class="fas fa-exclamation-triangle"></i> Confirmar Exclusão
+                    </h5>
+                    <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal" aria-label="Close"></button>
+                </div>
+                <div class="modal-body">
+                    <p>Tem certeza que deseja excluir esta tentativa de reconhecimento?</p>
+                    <p class="text-muted">Esta ação não pode ser desfeita.</p>
+                </div>
+                <div class="modal-footer">
+                    <button type="button" class="btn btn-secondary" data-bs-dismiss="modal">Cancelar</button>
+                    <button type="button" class="btn btn-danger" onclick="confirmDelete()">
+                        <i class="fas fa-trash"></i> Excluir
+                    </button>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- Modal de Auditoria Melhorado -->
+    <div class="modal fade" id="auditModal" tabindex="-1" aria-labelledby="auditModalLabel" aria-hidden="true">
+        <div class="modal-dialog modal-xl">
+            <div class="modal-content">
+                <div class="modal-header bg-primary text-white">
+                    <h5 class="modal-title" id="auditModalLabel">
+                        <i class="fas fa-clipboard-check"></i> Auditoria de Reconhecimento
+                    </h5>
+                    <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal" aria-label="Close"></button>
+                </div>
+                <div class="modal-body">
+                    <div class="row">
+                        <!-- Imagem Capturada -->
+                        <div class="col-md-6">
+                            <div class="card">
+                                <div class="card-header">
+                                    <h6 class="mb-0"><i class="fas fa-camera"></i> Imagem Capturada</h6>
+                                </div>
+                                <div class="card-body text-center">
+                                    <img id="auditImage" src="" alt="Imagem capturada" class="img-fluid rounded" style="max-height: 300px;">
+                                    <div class="mt-2">
+                                        <small class="text-muted" id="auditImageInfo"></small>
+                                    </div>
+                                </div>
+                            </div>
+                        </div>
+                        
+                        <!-- Informações do Sistema -->
+                        <div class="col-md-6">
+                            <div class="card">
+                                <div class="card-header">
+                                    <h6 class="mb-0"><i class="fas fa-robot"></i> Decisão do Sistema</h6>
+                                </div>
+                                <div class="card-body">
+                                    <div class="mb-3">
+                                        <strong>Identidade Reivindicada:</strong>
+                                        <span id="auditClaimedIdentity" class="badge bg-info ms-2"></span>
+                                    </div>
+                                    <div class="mb-3">
+                                        <strong>Identidade Reconhecida:</strong>
+                                        <span id="auditRecognizedIdentity" class="badge bg-secondary ms-2"></span>
+                                    </div>
+                                    <div class="mb-3">
+                                        <strong>Decisão do Sistema:</strong>
+                                        <span id="auditSystemDecision" class="badge ms-2"></span>
+                                    </div>
+                                    <div class="mb-3">
+                                        <strong>Score de Similaridade:</strong>
+                                        <span id="auditSimilarityScore" class="badge bg-warning ms-2"></span>
+                                    </div>
+                                    <div class="mb-3">
+                                        <strong>É Genuíno:</strong>
+                                        <span id="auditIsGenuine" class="badge ms-2"></span>
+                                    </div>
+                                    <div id="auditErrorMessage" class="alert alert-danger" style="display: none;">
+                                        <strong>Erro:</strong> <span id="auditErrorText"></span>
+                                    </div>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+                    
+                    <!-- Avaliação da Auditoria -->
+                    <div class="row mt-4">
+                        <div class="col-12">
+                            <div class="card">
+                                <div class="card-header">
+                                    <h6 class="mb-0"><i class="fas fa-user-check"></i> Avaliação da Auditoria</h6>
+                                </div>
+                                <div class="card-body">
+                                    <p class="text-muted mb-3">
+                                        <i class="fas fa-info-circle"></i> 
+                                        Avalie se a decisão do sistema foi correta baseada na imagem capturada e nas informações fornecidas.
+                                    </p>
+                                    
+                                    <!-- Botões de Avaliação -->
+                                    <div class="row">
+                                        <div class="col-md-3">
+                                            <button type="button" class="btn btn-success w-100 mb-2" onclick="setAuditResult('tp')" data-bs-toggle="tooltip" title="Verdadeiro Positivo: Pessoa genuína aceita corretamente">
+                                                <i class="fas fa-check-circle"></i><br>
+                                                <small>Verdadeiro Positivo (TP)</small>
+                                            </button>
+                                        </div>
+                                        <div class="col-md-3">
+                                            <button type="button" class="btn btn-danger w-100 mb-2" onclick="setAuditResult('fp')" data-bs-toggle="tooltip" title="Falso Positivo: Impostor aceito incorretamente">
+                                                <i class="fas fa-times-circle"></i><br>
+                                                <small>Falso Positivo (FP)</small>
+                                            </button>
+                                        </div>
+                                        <div class="col-md-3">
+                                            <button type="button" class="btn btn-warning w-100 mb-2" onclick="setAuditResult('tn')" data-bs-toggle="tooltip" title="Verdadeiro Negativo: Impostor rejeitado corretamente">
+                                                <i class="fas fa-shield-alt"></i><br>
+                                                <small>Verdadeiro Negativo (TN)</small>
+                                            </button>
+                                        </div>
+                                        <div class="col-md-3">
+                                            <button type="button" class="btn btn-info w-100 mb-2" onclick="setAuditResult('fn')" data-bs-toggle="tooltip" title="Falso Negativo: Pessoa genuína rejeitada incorretamente">
+                                                <i class="fas fa-exclamation-triangle"></i><br>
+                                                <small>Falso Negativo (FN)</small>
+                                            </button>
+                                        </div>
+                                    </div>
+                                    
+                                    <!-- Resultado Selecionado -->
+                                    <div id="auditResultSelected" class="mt-3" style="display: none;">
+                                        <div class="alert alert-info">
+                                            <strong>Resultado Selecionado:</strong> <span id="auditResultText"></span>
+                                        </div>
+                                    </div>
+                                    
+                                    <!-- Observações -->
+                                    <div class="mt-3">
+                                        <label for="auditNotes" class="form-label">Observações:</label>
+                                        <textarea class="form-control" id="auditNotes" rows="3" placeholder="Adicione observações sobre sua avaliação..."></textarea>
+                                    </div>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+                <div class="modal-footer">
+                    <button type="button" class="btn btn-secondary" data-bs-dismiss="modal">Cancelar</button>
+                    <button type="button" class="btn btn-primary" id="saveAuditBtn" onclick="saveAuditResult()" disabled>
+                        <i class="fas fa-save"></i> Salvar Auditoria
+                    </button>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- Modal de Edição de Auditoria -->
+    <div class="modal fade" id="editAuditModal" tabindex="-1" aria-labelledby="editAuditModalLabel" aria-hidden="true">
+        <div class="modal-dialog modal-lg">
+            <div class="modal-content">
+                <div class="modal-header bg-info text-white">
+                    <h5 class="modal-title" id="editAuditModalLabel">
+                        <i class="fas fa-edit"></i> Editar Auditoria
+                    </h5>
+                    <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal" aria-label="Close"></button>
+                </div>
+                <div class="modal-body">
+                    <form id="editAuditForm">
+                        <div class="row">
+                            <div class="col-md-6">
+                                <div class="mb-3">
+                                    <label for="editClaimedIdentity" class="form-label">Identidade Reivindicada</label>
+                                    <input type="text" class="form-control" id="editClaimedIdentity" readonly>
+                                </div>
+                            </div>
+                            <div class="col-md-6">
+                                <div class="mb-3">
+                                    <label for="editTrueIdentity" class="form-label">Identidade Real</label>
+                                    <input type="text" class="form-control" id="editTrueIdentity" readonly>
+                                </div>
+                            </div>
+                        </div>
+                        <div class="row">
+                            <div class="col-md-6">
+                                <div class="mb-3">
+                                    <label for="editDecisionAccept" class="form-label">Decisão do Sistema</label>
+                                    <input type="text" class="form-control" id="editDecisionAccept" readonly>
+                                </div>
+                            </div>
+                            <div class="col-md-6">
+                                <div class="mb-3">
+                                    <label for="editRecognizedIdentity" class="form-label">Identidade Reconhecida</label>
+                                    <input type="text" class="form-control" id="editRecognizedIdentity" readonly>
+                                </div>
+                            </div>
+                        </div>
+                        <div class="row">
+                            <div class="col-md-6">
+                                <div class="mb-3">
+                                    <label for="editHumanCorrect" class="form-label">Resultado Correto?</label>
+                                    <select class="form-control" id="editHumanCorrect">
+                                        <option value="true">Sim (Correto)</option>
+                                        <option value="false">Não (Incorreto)</option>
+                                    </select>
+                                </div>
+                            </div>
+                            <div class="col-md-6">
+                                <div class="mb-3">
+                                    <label for="editScoreSimilarity" class="form-label">Score de Similaridade</label>
+                                    <input type="text" class="form-control" id="editScoreSimilarity" readonly>
+                                </div>
+                            </div>
+                        </div>
+                        <div class="mb-3">
+                            <label for="editHumanNotes" class="form-label">Observações</label>
+                            <textarea class="form-control" id="editHumanNotes" rows="3" placeholder="Observações sobre esta tentativa..."></textarea>
+                        </div>
+                    </form>
+                </div>
+                <div class="modal-footer">
+                    <button type="button" class="btn btn-secondary" data-bs-dismiss="modal">Cancelar</button>
+                    <button type="button" class="btn btn-primary" onclick="saveAuditEdit()">Salvar</button>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.1.3/dist/js/bootstrap.bundle.min.js"></script>
+    <script>
+        let currentEditAttemptId = null;
+        let currentDeleteAttemptId = null;
+        let currentAuditAttemptId = null;
+        let currentAuditResult = null;
+        
+        // Carrega sessões recentes no dropdown
+        document.addEventListener('DOMContentLoaded', function() {
+            loadRecentSessions();
+        });
+        
+        function loadRecentSessions() {
+            const recentSessionsList = document.getElementById('recentSessionsList');
+            
+            // Simula carregamento das sessões (você pode implementar uma chamada AJAX real aqui)
+            const sessions = [
+                // Adicione aqui as sessões disponíveis
+            ];
+            
+            if (sessions.length > 0) {
+                recentSessionsList.innerHTML = '';
+                sessions.forEach(session => {
+                    const li = document.createElement('li');
+                    li.innerHTML = `
+                        <a class="dropdown-item" href="/tests/sessions/${session.id}">
+                            <i class="fas fa-clipboard-list me-2"></i>
+                            <div>
+                                <div class="fw-bold">${session.title}</div>
+                                <small class="text-muted">${session.operator}</small>
+                            </div>
+                        </a>
+                    `;
+                    recentSessionsList.appendChild(li);
+                });
+            } else {
+                recentSessionsList.innerHTML = '<li><span class="dropdown-item-text text-muted">Nenhuma sessão encontrada</span></li>';
+            }
+        }
+        function filterAttempts() {
+            const statusFilter = document.getElementById('statusFilter').value;
+            const validationFilter = document.getElementById('validationFilter').value;
+            const sessionFilter = document.getElementById('sessionFilter').value;
+            const identityFilter = document.getElementById('identityFilter').value.toLowerCase();
+            
+            const attempts = document.querySelectorAll('.attempt-item');
+            
+            attempts.forEach(attempt => {
+                const status = attempt.dataset.status;
+                const validation = attempt.dataset.validation;
+                const session = attempt.dataset.session;
+                const identity = attempt.dataset.identity;
+                
+                let show = true;
+                
+                if (statusFilter && status !== statusFilter) {
+                    show = false;
+                }
+                
+                if (validationFilter && validation !== validationFilter) {
+                    show = false;
+                }
+                
+                if (sessionFilter && session !== sessionFilter) {
+                    show = false;
+                }
+                
+                if (identityFilter && !identity.includes(identityFilter)) {
+                    show = false;
+                }
+                
+                attempt.style.display = show ? 'block' : 'none';
+            });
+        }
+        
+        function clearFilters() {
+            document.getElementById('statusFilter').value = '';
+            document.getElementById('validationFilter').value = '';
+            document.getElementById('sessionFilter').value = '';
+            document.getElementById('identityFilter').value = '';
+            filterAttempts();
+        }
+        
+        function approveAttempt(attemptId) {
+            if (confirm('Aprovar esta tentativa?')) {
+                updateAttempt(attemptId, true, 'Aprovado pelo auditor');
+            }
+        }
+        
+        function rejectAttempt(attemptId) {
+            if (confirm('Reprovar esta tentativa?')) {
+                updateAttempt(attemptId, false, 'Reprovado pelo auditor');
+            }
+        }
+        
+        function updateAttempt(attemptId, humanCorrect, humanNotes = '') {
+            fetch(`/tests/attempts/${attemptId}`, {
+                method: 'PUT',
+                headers: {
+                    'Content-Type': 'application/json',
+                },
+                body: JSON.stringify({
+                    human_correct: humanCorrect,
+                    human_notes: humanNotes
+                })
+            })
+            .then(response => response.json())
+            .then(data => {
+                if (data.success) {
+                    showAlert('success', 'Tentativa atualizada com sucesso!');
+                    // Recarrega apenas a seção específica
+                    setTimeout(() => {
+                        location.reload();
+                    }, 1000);
+                } else {
+                    showAlert('danger', 'Erro ao atualizar tentativa: ' + data.message);
+                }
+            })
+            .catch(error => {
+                showAlert('danger', 'Erro ao atualizar tentativa: ' + error);
+            });
+        }
+        
+        function editAttempt(attemptId) {
+            currentEditAttemptId = attemptId;
+            
+            // Busca dados da tentativa para preencher o modal
+            fetch(`/tests/attempts/${attemptId}`)
+                .then(response => response.json())
+                .then(data => {
+                    if (data.success) {
+                        const attempt = data.attempt;
+                        document.getElementById('editClaimedIdentity').value = attempt.claimed_identity || '';
+                        document.getElementById('editTrueIdentity').value = attempt.true_identity || '';
+                        document.getElementById('editDecisionAccept').value = attempt.decision_accept ? 'Aceito' : 'Rejeitado';
+                        document.getElementById('editRecognizedIdentity').value = attempt.recognized_identity || 'N/A';
+                        document.getElementById('editScoreSimilarity').value = attempt.score_similarity || 'N/A';
+                        document.getElementById('editHumanCorrect').value = attempt.human_correct !== null ? attempt.human_correct.toString() : '';
+                        document.getElementById('editHumanNotes').value = attempt.human_notes || '';
+                        
+                        // Abre o modal
+                        const modal = new bootstrap.Modal(document.getElementById('editAuditModal'));
+                        modal.show();
+                    }
+                })
+                .catch(error => {
+                    console.error('Erro ao carregar dados da tentativa:', error);
+                    alert('Erro ao carregar dados da tentativa');
+                });
+        }
+        
+        function saveAuditEdit() {
+            if (!currentEditAttemptId) return;
+            
+            const humanCorrect = document.getElementById('editHumanCorrect').value === 'true';
+            const humanNotes = document.getElementById('editHumanNotes').value;
+            
+            updateAttempt(currentEditAttemptId, humanCorrect, humanNotes);
+            
+            // Fecha o modal
+            const modal = bootstrap.Modal.getInstance(document.getElementById('editAuditModal'));
+            modal.hide();
+        }
+        
+        function showAlert(type, message) {
+            const alertDiv = document.createElement('div');
+            alertDiv.className = `alert alert-${type} alert-dismissible fade show position-fixed`;
+            alertDiv.style.cssText = 'top: 20px; right: 20px; z-index: 9999; min-width: 300px;';
+            alertDiv.innerHTML = `
+                ${message}
+                <button type="button" class="btn-close" data-bs-dismiss="alert"></button>
+            `;
+            document.body.appendChild(alertDiv);
+            
+            setTimeout(() => {
+                if (alertDiv.parentNode) {
+                    alertDiv.parentNode.removeChild(alertDiv);
+                }
+            }, 5000);
+        }
+        
+        function deleteAttempt(attemptId) {
+            currentDeleteAttemptId = attemptId;
+            const modal = new bootstrap.Modal(document.getElementById('deleteConfirmModal'));
+            modal.show();
+        }
+        
+        function confirmDelete() {
+            if (!currentDeleteAttemptId) return;
+            
+            fetch(`/tests/attempts/${currentDeleteAttemptId}`, {
+                method: 'DELETE'
+            })
+            .then(response => response.json())
+            .then(data => {
+                if (data.success) {
+                    showAlert('success', 'Tentativa excluída com sucesso!');
+                    setTimeout(() => {
+                        location.reload();
+                    }, 1000);
+                } else {
+                    showAlert('danger', 'Erro ao excluir tentativa: ' + data.message);
+                }
+            })
+            .catch(error => {
+                showAlert('danger', 'Erro ao excluir tentativa: ' + error);
+            });
+            
+            // Fecha o modal
+            const modal = bootstrap.Modal.getInstance(document.getElementById('deleteConfirmModal'));
+            modal.hide();
+        }
+        
+        function exportAudit() {
+            // Implementar exportação de auditoria
+            alert('Funcionalidade de exportação será implementada em breve.');
+        }
+        
+        // Funções para o novo modal de auditoria
+        function openAuditModal(attemptId) {
+            currentAuditAttemptId = attemptId;
+            currentAuditResult = null;
+            
+            // Busca dados da tentativa
+            fetch(`/tests/attempts/${attemptId}`)
+                .then(response => response.json())
+                .then(data => {
+                    if (data.success) {
+                        const attempt = data.attempt;
+                        
+                        // Preenche informações do sistema
+                        document.getElementById('auditClaimedIdentity').textContent = attempt.claimed_identity || 'N/A';
+                        document.getElementById('auditRecognizedIdentity').textContent = attempt.recognized_identity || 'N/A';
+                        document.getElementById('auditSystemDecision').textContent = attempt.decision_accept ? 'Aceito' : 'Rejeitado';
+                        document.getElementById('auditSystemDecision').className = attempt.decision_accept ? 'badge bg-success ms-2' : 'badge bg-danger ms-2';
+                        document.getElementById('auditSimilarityScore').textContent = attempt.score_similarity ? attempt.score_similarity.toFixed(3) : 'N/A';
+                        document.getElementById('auditIsGenuine').textContent = attempt.is_genuine ? 'Sim' : 'Não';
+                        document.getElementById('auditIsGenuine').className = attempt.is_genuine ? 'badge bg-success ms-2' : 'badge bg-warning ms-2';
+                        
+                        // Mostra erro se houver
+                        if (attempt.error_message) {
+                            document.getElementById('auditErrorText').textContent = attempt.error_message;
+                            document.getElementById('auditErrorMessage').style.display = 'block';
+                        } else {
+                            document.getElementById('auditErrorMessage').style.display = 'none';
+                        }
+                        
+                        // Carrega imagem se disponível
+                        if (attempt.image_path) {
+                            // Extrai o nome do arquivo do caminho completo
+                            const filename = attempt.image_path.split('/').pop();
+                            document.getElementById('auditImageInfo').textContent = `Carregando imagem: ${filename}...`;
+                            
+                            // Faz requisição para obter URL da imagem
+                            fetch(`/tests/images/${filename}`)
+                                .then(response => response.json())
+                                .then(data => {
+                                    if (data.success) {
+                                        document.getElementById('auditImage').src = data.image_url;
+                                        document.getElementById('auditImageInfo').textContent = `Imagem: ${filename}`;
+                                    } else {
+                                        throw new Error(data.message || 'Erro ao carregar imagem');
+                                    }
+                                })
+                                .catch(error => {
+                                    console.log('Erro ao carregar imagem:', error);
+                                    document.getElementById('auditImage').src = 'data:image/svg+xml;base64,PHN2ZyB3aWR0aD0iMzAwIiBoZWlnaHQ9IjIwMCIgeG1sbnM9Imh0dHA6Ly93d3cudzMub3JnLzIwMDAvc3ZnIj48cmVjdCB3aWR0aD0iMTAwJSIgaGVpZ2h0PSIxMDAlIiBmaWxsPSIjZGRkIi8+PHRleHQgeD0iNTAlIiB5PSI1MCUiIGZvbnQtZmFtaWx5PSJBcmlhbCIgZm9udC1zaXplPSIxNCIgZmlsbD0iIzk5OSIgdGV4dC1hbmNob3I9Im1pZGRsZSIgZHk9Ii4zZW0iPkltYWdlbSBuw6NvIGVuY29udHJhZGE8L3RleHQ+PC9zdmc+';
+                                    document.getElementById('auditImageInfo').textContent = 'Imagem não encontrada';
+                                });
+                        } else {
+                            document.getElementById('auditImage').src = 'data:image/svg+xml;base64,PHN2ZyB3aWR0aD0iMzAwIiBoZWlnaHQ9IjIwMCIgeG1sbnM9Imh0dHA6Ly93d3cudzMub3JnLzIwMDAvc3ZnIj48cmVjdCB3aWR0aD0iMTAwJSIgaGVpZ2h0PSIxMDAlIiBmaWxsPSIjZGRkIi8+PHRleHQgeD0iNTAlIiB5PSI1MCUiIGZvbnQtZmFtaWx5PSJBcmlhbCIgZm9udC1zaXplPSIxNCIgZmlsbD0iIzk5OSIgdGV4dC1hbmNob3I9Im1pZGRsZSIgZHk9Ii4zZW0iPkltYWdlbSBuw6NvIGRpc3BvbsOtdmVsPC90ZXh0Pjwvc3ZnPg==';
+                            document.getElementById('auditImageInfo').textContent = 'Imagem não disponível';
+                        }
+                        
+                        // Limpa seleção anterior
+                        document.getElementById('auditResultSelected').style.display = 'none';
+                        document.getElementById('saveAuditBtn').disabled = true;
+                        document.getElementById('auditNotes').value = '';
+                        
+                        // Abre o modal
+                        const modal = new bootstrap.Modal(document.getElementById('auditModal'));
+                        modal.show();
+                        
+                        // Inicializa tooltips
+                        var tooltipTriggerList = [].slice.call(document.querySelectorAll('[data-bs-toggle="tooltip"]'));
+                        var tooltipList = tooltipTriggerList.map(function (tooltipTriggerEl) {
+                            return new bootstrap.Tooltip(tooltipTriggerEl);
+                        });
+                    } else {
+                        showAlert('danger', 'Erro ao carregar dados da tentativa: ' + data.message);
+                    }
+                })
+                .catch(error => {
+                    showAlert('danger', 'Erro ao carregar dados da tentativa: ' + error);
+                });
+        }
+        
+        function setAuditResult(result) {
+            currentAuditResult = result;
+            
+            // Remove seleção anterior
+            document.querySelectorAll('#auditModal .btn').forEach(btn => {
+                btn.classList.remove('active', 'audit-btn-selected');
+            });
+            
+            // Adiciona seleção atual com destaque
+            event.target.classList.add('active', 'audit-btn-selected');
+            
+            // Define textos e cores
+            const resultTexts = {
+                'tp': 'Verdadeiro Positivo (TP) - Pessoa genuína aceita corretamente',
+                'fp': 'Falso Positivo (FP) - Impostor aceito incorretamente',
+                'tn': 'Verdadeiro Negativo (TN) - Impostor rejeitado corretamente',
+                'fn': 'Falso Negativo (FN) - Pessoa genuína rejeitada incorretamente'
+            };
+            
+            document.getElementById('auditResultText').textContent = resultTexts[result];
+            document.getElementById('auditResultSelected').style.display = 'block';
+            document.getElementById('saveAuditBtn').disabled = false;
+            
+            // Adiciona animação de confirmação
+            event.target.style.animation = 'pulse 0.6s ease-in-out';
+            setTimeout(() => {
+                event.target.style.animation = '';
+            }, 600);
+        }
+        
+        function saveAuditResult() {
+            if (!currentAuditResult || !currentAuditAttemptId) {
+                showAlert('warning', 'Por favor, selecione um resultado antes de salvar.');
+                return;
+            }
+            
+            const notes = document.getElementById('auditNotes').value;
+            
+            // Converte resultado para human_correct
+            // TP e TN = correto (true), FP e FN = incorreto (false)
+            const humanCorrect = (currentAuditResult === 'tp' || currentAuditResult === 'tn');
+            
+            // Salva no Firebase
+            updateAttempt(currentAuditAttemptId, humanCorrect, notes);
+            
+            // Fecha o modal
+            const modal = bootstrap.Modal.getInstance(document.getElementById('auditModal'));
+            modal.hide();
+        }
+    </script>
+</body>
+</html>

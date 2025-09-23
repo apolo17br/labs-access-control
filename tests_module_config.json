@@ -1,0 +1,14 @@
+{
+  "enabled": true,
+  "base_directory": "data/recognition_tests",
+  "max_tolerance_seconds": 30,
+  "default_threshold": 0.6,
+  "default_zoom": 1.0,
+  "max_file_size_mb": 10,
+  "allowed_extensions": "jpg,jpeg,png,gif",
+  "auto_cleanup_days": 90,
+  "db_host": "localhost",
+  "db_database": "facial_recognition",
+  "db_user": "root",
+  "db_password": ""
+}

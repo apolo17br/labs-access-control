@@ -10,7 +10,7 @@ from firebase_admin import credentials
 from firebase_admin import db
 from firebase_admin import storage
 from detection.face_matching import detect_faces, align_face
-from detection.face_matching import extract_features, match_face
+from detection.face_matching import extract_features, match_face, match_face_with_score
 # from utils.configuration import load_yaml # Moved to settings.py
 from firebase_admin import firestore
 from io import BytesIO
@@ -27,6 +27,7 @@ import time
 import threading
 import time
 import cv2
+import uuid
 
 # Import configurations from the new settings module
 from src.config import settings
@@ -354,7 +355,7 @@ def set_anti_spoofing():
     except Exception as e:
         return jsonify({"success": False, "message": str(e)}), 500
 
-def match_with_database(img, database):
+def match_with_database(img, database, threshold=None):
     '''A função "match_with_database" recebe uma imagem e um banco de dados como entrada, detecta faces na
     imagem, alinha e extrai características de cada face, e faz a correspondência com uma face no banco de dados.
     '''
@@ -373,8 +374,9 @@ def match_with_database(img, database):
         height, width = img.shape[:2]
         print(f"Dimensões da imagem: {width}x{height}")
         
-        # Define o threshold baseado no zoom
-        threshold = global_threshold_zoom if global_zoom_factor > 1.0 else global_threshold_normal
+        # Define o threshold: usa o passado como parâmetro ou o global baseado no zoom
+        if threshold is None:
+            threshold = global_threshold_zoom if global_zoom_factor > 1.0 else global_threshold_normal
         print(f"Usando threshold: {threshold} (zoom_factor: {global_zoom_factor})")
         
         # Tenta diferentes escalas para detecção facial
@@ -460,13 +462,13 @@ def match_with_database(img, database):
                     embedding = embedding_result
                     print(f"Características extraídas com sucesso: {len(embedding)}")
                     
-                    # Tenta encontrar uma correspondência
-                    match_result = match_face(embedding, database, threshold=threshold)
-                    print(f"Resultado da correspondência: {match_result}")
+                    # Tenta encontrar uma correspondência com score
+                    match_result, similarity_score = match_face_with_score(embedding, database, threshold=threshold)
+                    print(f"Resultado da correspondência: {match_result}, Score: {similarity_score}")
                     
                     if match_result:
                         match = match_result
-                        return f"Match found: {match}"
+                        return f"Match found: {match}:{similarity_score}"
                 else:
                     print("Falha ao extrair características faciais")
             except Exception as e:
@@ -475,7 +477,7 @@ def match_with_database(img, database):
                 print(traceback.format_exc())
         
         # Se chegou aqui, é porque não encontrou correspondência para nenhuma face
-        return "No match found"
+        return "No match found:0.0"
     except Exception as e:
         print(f"Erro no match_with_database: {e}")
         import traceback
@@ -2680,6 +2682,1850 @@ def set_thresholds_real_time():
             }
         })
     except Exception as e:
+        return jsonify({"success": False, "message": str(e)}), 500
+
+# Integração do módulo de testes - Versão simplificada para Firebase
+try:
+    # Cria as estruturas no Firebase para o módulo de testes
+    def initialize_firebase_tests():
+        """Inicializa as estruturas de teste no Firebase"""
+        try:
+            # Cria estrutura de testes no Firebase
+            tests_ref = db.child("TestsModule")
+            
+            # Verifica se já existe
+            if not tests_ref.get():
+                # Cria estrutura inicial
+                tests_ref.set({
+                    "sessions": {},
+                    "attempts": {},
+                    "images": {},
+                    "config": {
+                        "enabled": True,
+                        "default_threshold": 0.6,
+                        "default_zoom": 1.0,
+                        "max_tolerance_seconds": 30
+                    }
+                })
+                print("✅ Estrutura de testes criada no Firebase")
+            else:
+                print("✅ Estrutura de testes já existe no Firebase")
+            
+            return True
+        except Exception as e:
+            print(f"❌ Erro ao inicializar Firebase para testes: {e}")
+            return False
+    
+    # Inicializa Firebase para testes
+    if db:
+        initialize_firebase_tests()
+        test_module_enabled = True
+        print("✅ Módulo de testes integrado com Firebase!")
+    else:
+        test_module_enabled = False
+        print("⚠️ Firebase não disponível, módulo de testes desabilitado")
+        
+except Exception as e:
+    print(f"❌ Erro ao integrar módulo de testes: {e}")
+    test_module_enabled = False
+
+# Função para calcular métricas detalhadas
+def calculate_detailed_metrics(attempts):
+    """Calcula métricas detalhadas de reconhecimento facial"""
+    if not attempts:
+        return {
+            'total_attempts': 0,
+            'successful_attempts': 0,
+            'failed_attempts': 0,
+            'success_rate': 0,
+            'accuracy': 0,
+            'precision': 0,
+            'recall': 0,
+            'f1_score': 0,
+            'fmr': 0,  # False Match Rate
+            'fnmr': 0,  # False Non-Match Rate
+            'eer': 0,   # Equal Error Rate
+            'tp': 0,    # True Positives
+            'fp': 0,    # False Positives
+            'tn': 0,    # True Negatives
+            'fn': 0     # False Negatives
+        }
+    
+    # Inicializa contadores
+    tp = fp = tn = fn = 0
+    audited_attempts = 0
+    
+    for attempt in attempts:
+        is_genuine = attempt.get('is_genuine', True)
+        decision_accept = attempt.get('decision_accept', False)
+        human_correct = attempt.get('human_correct')
+        
+        # Se há auditoria humana, usa ela para determinar TP/FP/TN/FN
+        if human_correct is not None:
+            audited_attempts += 1
+            
+            # NOVA LÓGICA SIMPLIFICADA: 
+            # human_correct = True significa que a decisão foi correta (TP ou TN)
+            # human_correct = False significa que a decisão foi incorreta (FP ou FN)
+            
+            # Para determinar se é TP/TN ou FP/FN, precisamos saber:
+            # - Se a pessoa é genuína (is_genuine)
+            # - Se o sistema aceitou (decision_accept)
+            
+            if human_correct:
+                # Decisão correta: TP ou TN
+                if is_genuine and decision_accept:
+                    tp += 1  # True Positive: genuíno aceito corretamente
+                elif not is_genuine and not decision_accept:
+                    tn += 1  # True Negative: impostor rejeitado corretamente
+                else:
+                    # Casos especiais onde a decisão foi correta mas não se encaixa nos padrões
+                    if is_genuine and not decision_accept:
+                        tn += 1  # Genuíno rejeitado corretamente (caso especial)
+                    elif not is_genuine and decision_accept:
+                        tp += 1  # Impostor aceito corretamente (caso especial)
+            else:
+                # Decisão incorreta: FP ou FN
+                if is_genuine and decision_accept:
+                    fp += 1  # Falso Positivo: genuíno aceito incorretamente
+                elif is_genuine and not decision_accept:
+                    fn += 1  # Falso Negativo: genuíno rejeitado incorretamente
+                elif not is_genuine and decision_accept:
+                    fp += 1  # Falso Positivo: impostor aceito incorretamente
+                elif not is_genuine and not decision_accept:
+                    fn += 1  # Falso Negativo: impostor rejeitado incorretamente
+        # CORREÇÃO: Só conta tentativas auditadas nas métricas
+        # Tentativas não auditadas não entram nas estatísticas
+    
+    # Calcula métricas
+    total_attempts = len(attempts)
+    successful_attempts = tp + tn  # Tentativas corretas
+    failed_attempts = fp + fn      # Tentativas incorretas
+    
+    # Taxa de sucesso geral
+    success_rate = successful_attempts / total_attempts if total_attempts > 0 else 0
+    
+    # Acurácia: (TP + TN) / (TP + TN + FP + FN)
+    accuracy = (tp + tn) / total_attempts if total_attempts > 0 else 0
+    
+    # Precisão: TP / (TP + FP)
+    precision = tp / (tp + fp) if (tp + fp) > 0 else 0
+    
+    # Recall (Sensibilidade): TP / (TP + FN)
+    recall = tp / (tp + fn) if (tp + fn) > 0 else 0
+    
+    # F1-Score: 2 * (Precision * Recall) / (Precision + Recall)
+    f1_score = 2 * (precision * recall) / (precision + recall) if (precision + recall) > 0 else 0
+    
+    # False Match Rate (FMR): FP / (FP + TN)
+    fmr = fp / (fp + tn) if (fp + tn) > 0 else 0
+    
+    # False Non-Match Rate (FNMR): FN / (FN + TP)
+    fnmr = fn / (fn + tp) if (fn + tp) > 0 else 0
+    
+    # Equal Error Rate (EER): ponto onde FMR = FNMR
+    eer = (fmr + fnmr) / 2
+    
+    return {
+        'total_attempts': total_attempts,
+        'audited_attempts': audited_attempts,
+        'successful_attempts': successful_attempts,
+        'failed_attempts': failed_attempts,
+        'success_rate': success_rate,
+        'accuracy': accuracy,
+        'precision': precision,
+        'recall': recall,
+        'f1_score': f1_score,
+        'fmr': fmr,
+        'fnmr': fnmr,
+        'eer': eer,
+        'tp': tp,
+        'fp': fp,
+        'tn': tn,
+        'fn': fn
+    }
+
+# Rotas do módulo de testes - Integração direta
+@app.route('/tests')
+def tests_dashboard():
+    """Dashboard principal do módulo de testes"""
+    if not test_module_enabled:
+        flash("Módulo de testes desabilitado", "warning")
+        return redirect(url_for("home"))
+    
+    try:
+        # Busca sessões de teste
+        sessions_data = db.child("TestsModule/sessions").get()
+        sessions = []
+        
+        if sessions_data:
+            if isinstance(sessions_data, dict):
+                for session_id, session_info in sessions_data.items():
+                    if session_info:
+                        sessions.append({
+                            'id': session_id,
+                            'title': session_info.get('title', 'Sessão sem título'),
+                            'description': session_info.get('description', ''),
+                            'operator_name': session_info.get('operator_name', 'Não informado'),
+                            'started_at': session_info.get('started_at', ''),
+                            'ended_at': session_info.get('ended_at', ''),
+                            'camera_model': session_info.get('camera_model', 'N/A'),
+                            'network_type': session_info.get('network_type', 'N/A'),
+                            'pose_type': session_info.get('pose_type', 'N/A'),
+                            'background_type': session_info.get('background_type', 'N/A'),
+                            'default_threshold': session_info.get('default_threshold', 0.6),
+                            'default_zoom': session_info.get('default_zoom', 1.0)
+                        })
+        
+        # Calcula métricas de tempo
+        attempts_data = db.child("TestsModule/attempts").get()
+        total_attempts = 0
+        total_processing_time = 0
+        total_face_detection_time = 0
+        total_recognition_time = 0
+        successful_attempts = 0
+        
+        if attempts_data:
+            if isinstance(attempts_data, dict):
+                for attempt_id, attempt_info in attempts_data.items():
+                    if attempt_info:
+                        total_attempts += 1
+                        if attempt_info.get('decision_accept'):
+                            successful_attempts += 1
+                        
+                        # Soma tempos
+                        processing_time = attempt_info.get('processing_time_seconds', 0)
+                        face_detection_time = attempt_info.get('face_detection_time', 0)
+                        recognition_time = attempt_info.get('recognition_time', 0)
+                        
+                        if processing_time:
+                            total_processing_time += processing_time
+                        if face_detection_time:
+                            total_face_detection_time += face_detection_time
+                        if recognition_time:
+                            total_recognition_time += recognition_time
+        
+        # Calcula médias
+        avg_processing_time = total_processing_time / total_attempts if total_attempts > 0 else 0
+        avg_face_detection_time = total_face_detection_time / total_attempts if total_attempts > 0 else 0
+        avg_recognition_time = total_recognition_time / total_attempts if total_attempts > 0 else 0
+        success_rate = (successful_attempts / total_attempts * 100) if total_attempts > 0 else 0
+        
+        metrics = {
+            'total_attempts': total_attempts,
+            'successful_attempts': successful_attempts,
+            'success_rate': success_rate,
+            'avg_processing_time': avg_processing_time,
+            'avg_face_detection_time': avg_face_detection_time,
+            'avg_recognition_time': avg_recognition_time
+        }
+        
+        return render_template('tests/dashboard.html', sessions=sessions, metrics=metrics)
+    except Exception as e:
+        print(f"Erro no dashboard de testes: {e}")
+        flash(f"Erro ao carregar dashboard: {e}", "error")
+        return redirect(url_for("home"))
+
+@app.route('/tests/sessions')
+def tests_sessions():
+    """Lista de sessões de teste"""
+    if not test_module_enabled:
+        flash("Módulo de testes desabilitado", "warning")
+        return redirect(url_for("home"))
+    
+    try:
+        sessions_data = db.child("TestsModule/sessions").get()
+        sessions = []
+        
+        if sessions_data:
+            if isinstance(sessions_data, dict):
+                for session_id, session_info in sessions_data.items():
+                    if session_info:
+                        sessions.append({
+                            'id': session_id,
+                            'title': session_info.get('title', 'Sessão sem título'),
+                            'description': session_info.get('description', ''),
+                            'operator_name': session_info.get('operator_name', 'Não informado'),
+                            'started_at': session_info.get('started_at', ''),
+                            'ended_at': session_info.get('ended_at', ''),
+                            'camera_model': session_info.get('camera_model', 'N/A'),
+                            'network_type': session_info.get('network_type', 'N/A'),
+                            'pose_type': session_info.get('pose_type', 'N/A'),
+                            'background_type': session_info.get('background_type', 'N/A'),
+                            'default_threshold': session_info.get('default_threshold', 0.6),
+                            'default_zoom': session_info.get('default_zoom', 1.0)
+                        })
+        
+        return render_template('tests/sessions.html', sessions=sessions)
+    except Exception as e:
+        print(f"Erro na lista de sessões: {e}")
+        flash(f"Erro ao carregar sessões: {e}", "error")
+        return redirect(url_for("tests_dashboard"))
+
+@app.route('/tests/sessions/new', methods=['GET', 'POST'])
+def tests_new_session():
+    """Criar nova sessão de teste"""
+    if not test_module_enabled:
+        flash("Módulo de testes desabilitado", "warning")
+        return redirect(url_for("home"))
+    
+    if request.method == 'POST':
+        try:
+            session_data = {
+                'title': request.form.get('title', 'Nova Sessão'),
+                'description': request.form.get('description', ''),
+                'operator_name': request.form.get('operator_name', ''),
+                'camera_model': request.form.get('camera_model', ''),
+                'network_type': request.form.get('network_type', ''),
+                'pose_type': request.form.get('pose_type', ''),
+                'background_type': request.form.get('background_type', ''),
+                'default_threshold': float(request.form.get('default_threshold', 0.6)),
+                'default_zoom': float(request.form.get('default_zoom', 1.0)),
+                'target_captures': int(request.form.get('target_captures', 50)),  # Meta de capturas
+                'current_captures': 0,  # Contador atual
+                'started_at': datetime.datetime.now().strftime('%Y-%m-%d %H:%M:%S'),
+                'ended_at': None
+            }
+            
+            # Salva no Firebase
+            new_session_ref = db.child("TestsModule/sessions").push(session_data)
+            session_id = new_session_ref.key
+            
+            flash(f"Sessão '{session_data['title']}' criada com sucesso! ID: {session_id}", "success")
+            return redirect(url_for('tests_session_detail', session_id=session_id))
+            
+        except Exception as e:
+            print(f"Erro ao criar sessão: {e}")
+            flash(f"Erro ao criar sessão: {e}", "error")
+    
+    return render_template('tests/new_session.html')
+
+@app.route('/tests/sessions/<session_id>')
+def tests_session_detail(session_id):
+    """Detalhes de uma sessão de teste"""
+    if not test_module_enabled:
+        flash("Módulo de testes desabilitado", "warning")
+        return redirect(url_for("home"))
+    
+    try:
+        # Busca dados da sessão
+        session_data = db.child(f"TestsModule/sessions/{session_id}").get()
+        if not session_data:
+            flash("Sessão não encontrada", "error")
+            return redirect(url_for("tests_sessions"))
+        
+        # Busca tentativas da sessão
+        attempts_data = db.child(f"TestsModule/attempts").get()
+        attempts = []
+        
+        if attempts_data:
+            if isinstance(attempts_data, dict):
+                for attempt_id, attempt_info in attempts_data.items():
+                    if attempt_info and attempt_info.get('session_id') == session_id:
+                        attempts.append({
+                            'id': attempt_id,
+                            'session_id': attempt_info.get('session_id'),
+                            'claimed_identity': attempt_info.get('claimed_identity'),
+                            'true_identity': attempt_info.get('true_identity'),
+                            'is_genuine': attempt_info.get('is_genuine'),
+                            'decision_accept': attempt_info.get('decision_accept'),
+                            'recognized_identity': attempt_info.get('recognized_identity'),
+                            'score_similarity': attempt_info.get('score_similarity'),
+                            'liveness_decision_spoof': attempt_info.get('liveness_decision_spoof'),
+                            'error_message': attempt_info.get('error_message'),
+                            'created_at': attempt_info.get('created_at', ''),
+                            'human_correct': attempt_info.get('human_correct'),
+                            'human_notes': attempt_info.get('human_notes')
+                        })
+        
+        # Adiciona valores padrão para campos que podem não existir em sessões antigas
+        if 'target_captures' not in session_data:
+            session_data['target_captures'] = 50
+        if 'current_captures' not in session_data:
+            session_data['current_captures'] = 0
+        
+        return render_template('tests/session_detail.html', 
+                             session_id=session_id, 
+                             session=session_data, 
+                             attempts=attempts)
+    except Exception as e:
+        print(f"Erro ao carregar detalhes da sessão: {e}")
+        flash(f"Erro ao carregar sessão: {e}", "error")
+        return redirect(url_for("tests_sessions"))
+
+# Rate limiting para captura contínua
+capture_requests = {}
+CAPTURE_RATE_LIMIT = 2  # máximo 2 capturas por segundo por sessão
+
+@app.route('/tests/switch_camera', methods=['POST'])
+def tests_switch_camera():
+    """Troca a câmera ativa para captura com tolerância a erros"""
+    if not test_module_enabled:
+        return jsonify({"success": False, "message": "Módulo de testes desabilitado"}), 403
+    
+    try:
+        data = request.get_json()
+        camera_id = data.get('camera_id', 'local')
+        camera_type = data.get('camera_type', 'local')
+        
+        # Mapeia os IDs das câmeras para os tipos do camera_manager
+        camera_mapping = {
+            'local': 'local',
+            'ip': 'ip'
+        }
+        
+        # Mapeia câmeras USB para índices específicos
+        if camera_id.startswith('usb_'):
+            # Extrai o índice da câmera USB
+            usb_index = int(camera_id.split('_')[1])
+            camera_type = f'usb_{usb_index}'
+        elif camera_id == 'ip':
+            camera_type = 'ip'
+        else:
+            camera_type = 'local'
+        
+        # Salva a câmera atual para fallback
+        original_camera_type = camera_manager.current_camera_type
+        original_camera_ref = camera_manager.current_camera
+        
+        try:
+            # Libera recursos da câmera atual se não for a mesma
+            if camera_manager.current_camera_type != camera_type:
+                print(f"Liberando recursos da câmera atual: {camera_manager.current_camera_type}")
+                if camera_manager.current_camera:
+                    try:
+                        camera_manager.current_camera.release()
+                    except:
+                        pass
+            
+            # Conecta à nova câmera
+            if camera_type == 'ip':
+                # Conecta apenas à câmera IP quando selecionada
+                success = camera_manager.initialize_ip_camera()
+                if not success:
+                    raise RuntimeError("Falha ao conectar à câmera IP")
+                camera_manager.current_camera = camera_manager.ip_camera
+                camera_manager.current_camera_type = 'ip'
+                print("Câmera IP conectada com sucesso")
+                
+            elif camera_type.startswith('usb_'):
+                # Conecta à câmera USB específica
+                usb_index = int(camera_type.split('_')[1])
+                camera_manager.current_camera = cv2.VideoCapture(usb_index)
+                camera_manager.current_camera_type = camera_type
+                
+                if not camera_manager.current_camera.isOpened():
+                    raise RuntimeError(f"Câmera USB {usb_index} não está disponível")
+                
+                # Configura propriedades da câmera USB
+                camera_manager.current_camera.set(cv2.CAP_PROP_FRAME_WIDTH, 640)
+                camera_manager.current_camera.set(cv2.CAP_PROP_FRAME_HEIGHT, 480)
+                camera_manager.current_camera.set(cv2.CAP_PROP_FPS, 30)
+                print(f"Câmera USB {usb_index} conectada com sucesso")
+                
+            else:
+                # Câmera local - tenta diferentes índices
+                local_camera_connected = False
+                for index in [0, 1, 2]:  # Tenta índices 0, 1, 2
+                    try:
+                        cap = cv2.VideoCapture(index)
+                        if cap.isOpened():
+                            # Testa se consegue ler um frame
+                            ret, frame = cap.read()
+                            if ret and frame is not None:
+                                # Configura propriedades da câmera
+                                cap.set(cv2.CAP_PROP_FRAME_WIDTH, 640)
+                                cap.set(cv2.CAP_PROP_FRAME_HEIGHT, 480)
+                                cap.set(cv2.CAP_PROP_FPS, 15)
+                                
+                                camera_manager.current_camera = cap
+                                camera_manager.current_camera_type = 'local'
+                                local_camera_connected = True
+                                print(f"Câmera local conectada com sucesso no índice {index}")
+                                break
+                            else:
+                                cap.release()
+                        else:
+                            cap.release()
+                    except Exception as e:
+                        print(f"Erro ao testar câmera local no índice {index}: {e}")
+                        if 'cap' in locals():
+                            cap.release()
+                        continue
+                
+                if not local_camera_connected:
+                    raise RuntimeError("Nenhuma câmera local disponível nos índices testados")
+            
+            # Testa se a câmera está funcionando
+            test_frame = camera_manager.read_frame()
+            if test_frame is None:
+                raise RuntimeError(f"Câmera {camera_type} não está funcionando corretamente")
+            
+            return jsonify({
+                "success": True,
+                "message": f"Câmera alterada para {camera_type}",
+                "camera_type": camera_type,
+                "camera_id": camera_id
+            })
+            
+        except Exception as camera_error:
+            print(f"Erro ao trocar para câmera {camera_type}: {camera_error}")
+            
+            # Fallback para câmera local se a IP falhar
+            if camera_type == 'ip':
+                try:
+                    print("Tentando fallback para câmera local...")
+                    camera_manager.switch_camera('local')
+                    
+                    # Testa se a câmera local está funcionando
+                    test_frame = camera_manager.read_frame()
+                    if test_frame is None:
+                        raise RuntimeError("Câmera local também não está funcionando")
+                    
+                    return jsonify({
+                        "success": True,
+                        "message": f"Câmera IP indisponível. Usando câmera local como fallback.",
+                        "camera_type": "local",
+                        "camera_id": "local",
+                        "fallback": True,
+                        "original_error": str(camera_error)
+                    })
+                    
+                except Exception as local_error:
+                    print(f"Erro no fallback para câmera local: {local_error}")
+                    
+                    # Restaura a câmera original se possível
+                    try:
+                        if original_camera_type:
+                            camera_manager.switch_camera(original_camera_type)
+                        else:
+                            camera_manager.current_camera = original_camera_ref
+                    except:
+                        pass
+                    
+                    return jsonify({
+                        "success": False,
+                        "message": f"Erro ao conectar à câmera {camera_type}: {camera_error}. Fallback para local também falhou: {local_error}",
+                        "camera_type": original_camera_type or "none",
+                        "camera_id": camera_id,
+                        "fallback_failed": True
+                    }), 500
+            
+            else:
+                # Para câmera local, tenta restaurar a original
+                try:
+                    if original_camera_type:
+                        camera_manager.switch_camera(original_camera_type)
+                    else:
+                        camera_manager.current_camera = original_camera_ref
+                except:
+                    pass
+                
+                return jsonify({
+                    "success": False,
+                    "message": f"Erro ao conectar à câmera {camera_type}: {camera_error}",
+                    "camera_type": original_camera_type or "none",
+                    "camera_id": camera_id
+                }), 500
+        
+    except Exception as e:
+        print(f"Erro geral ao trocar câmera: {e}")
+        return jsonify({"success": False, "message": str(e)}), 500
+
+@app.route('/tests/release_camera', methods=['POST'])
+def tests_release_camera():
+    """Libera recursos da câmera quando não estiver sendo utilizada"""
+    if not test_module_enabled:
+        return jsonify({"success": False, "message": "Módulo de testes desabilitado"}), 403
+    
+    try:
+        # Libera recursos da câmera atual
+        if camera_manager.current_camera:
+            try:
+                camera_manager.current_camera.release()
+                print(f"Recursos da câmera {camera_manager.current_camera_type} liberados")
+            except Exception as e:
+                print(f"Erro ao liberar câmera: {e}")
+        
+        # Limpa referências
+        camera_manager.current_camera = None
+        camera_manager.current_camera_type = None
+        
+        return jsonify({
+            "success": True,
+            "message": "Recursos da câmera liberados com sucesso"
+        })
+        
+    except Exception as e:
+        print(f"Erro ao liberar recursos da câmera: {e}")
+        return jsonify({"success": False, "message": str(e)}), 500
+
+@app.route('/tests/camera_feed')
+def tests_camera_feed():
+    """Feed da câmera para pré-visualização com tolerância a erros"""
+    if not test_module_enabled:
+        return jsonify({"success": False, "message": "Módulo de testes desabilitado"}), 403
+    
+    try:
+        # Captura frame da câmera atual
+        frame = camera_manager.read_frame()
+        if frame is None:
+            # Se não conseguiu capturar frame, tenta reconectar
+            print("Frame nulo, tentando reconectar câmera...")
+            try:
+                if camera_manager.current_camera_type == 'ip':
+                    camera_manager.reconnect_ip_camera()
+                else:
+                    camera_manager.initialize_local_camera()
+                    camera_manager.current_camera = camera_manager.local_camera
+                
+                # Tenta capturar novamente
+                frame = camera_manager.read_frame()
+                if frame is None:
+                    return jsonify({"success": False, "message": "Câmera indisponível após reconexão"}), 500
+            except Exception as reconnect_error:
+                print(f"Erro na reconexão: {reconnect_error}")
+                return jsonify({"success": False, "message": f"Câmera indisponível: {reconnect_error}"}), 500
+        
+        # Converte frame para JPEG
+        ret, buffer = cv2.imencode('.jpg', frame)
+        if not ret:
+            return jsonify({"success": False, "message": "Falha ao codificar frame"}), 500
+        
+        # Retorna como resposta HTTP
+        response = make_response(buffer.tobytes())
+        response.headers['Content-Type'] = 'image/jpeg'
+        response.headers['Cache-Control'] = 'no-cache, no-store, must-revalidate'
+        response.headers['Pragma'] = 'no-cache'
+        response.headers['Expires'] = '0'
+        
+        return response
+        
+    except Exception as e:
+        print(f"Erro no feed da câmera: {e}")
+        return jsonify({"success": False, "message": str(e)}), 500
+
+@app.route('/tests/capture/<session_id>', methods=['POST'])
+def tests_capture(session_id):
+    """Captura frame da câmera para teste"""
+    if not test_module_enabled:
+        return jsonify({"success": False, "message": "Módulo de testes desabilitado"}), 403
+    
+    # Rate limiting para captura contínua
+    current_time = time.time()
+    if session_id in capture_requests:
+        # Remove requisições antigas (mais de 1 segundo)
+        capture_requests[session_id] = [req_time for req_time in capture_requests[session_id] if current_time - req_time < 1.0]
+        
+        # Verifica se excedeu o limite
+        if len(capture_requests[session_id]) >= CAPTURE_RATE_LIMIT:
+            return jsonify({"success": False, "message": "Rate limit excedido. Aguarde um momento."}), 429
+    else:
+        capture_requests[session_id] = []
+    
+    # Adiciona a requisição atual
+    capture_requests[session_id].append(current_time)
+    
+    try:
+        # Marca tempo de início do processamento
+        processing_start_time = datetime.datetime.now()
+        
+        # Verifica se a sessão existe
+        session_data = db.child(f"TestsModule/sessions/{session_id}").get()
+        if not session_data:
+            return jsonify({"success": False, "message": "Sessão não encontrada"}), 404
+        
+        # Captura frame da câmera
+        try:
+            frame = camera_manager.read_frame()
+            if frame is None:
+                # Se não conseguiu capturar frame, retorna erro mas não quebra o sistema
+                return jsonify({
+                    "success": False, 
+                    "message": "Falha ao capturar frame - câmera indisponível",
+                    "error_type": "camera_error"
+                }), 500
+        except Exception as e:
+            print(f"Erro ao capturar frame: {e}")
+            return jsonify({
+                "success": False, 
+                "message": f"Erro ao capturar frame: {e}",
+                "error_type": "camera_exception"
+            }), 500
+        
+        # Salva imagem
+        today_str = datetime.datetime.now().strftime("%Y-%m-%d")
+        session_dir = os.path.join("data", "recognition_tests", today_str)
+        os.makedirs(session_dir, exist_ok=True)
+        
+        image_uuid = str(uuid.uuid4())
+        filename = f"{image_uuid}.png"
+        file_path = os.path.join(session_dir, filename)
+        relative_path = os.path.relpath(file_path, os.getcwd()).replace("\\", "/")
+        
+        cv2.imwrite(file_path, frame)
+        
+        # Salva metadados da imagem no Firebase
+        image_data = {
+            'uuid': image_uuid,
+            'relative_path': relative_path,
+            'width': frame.shape[1],
+            'height': frame.shape[0],
+            'created_at': datetime.datetime.now().strftime('%Y-%m-%d %H:%M:%S')
+        }
+        
+        image_ref = db.child("TestsModule/images").push(image_data)
+        image_id = image_ref.key
+        
+        # Processa o frame para reconhecimento
+        try:
+            if request.is_json and request.json:
+                claimed_identity = request.json.get('claimed_identity', '')
+                true_identity = request.json.get('true_identity', '')
+                is_genuine = request.json.get('is_genuine', True)
+                threshold = request.json.get('threshold', session_data.get('default_threshold', 0.6))
+                distance_cm = request.json.get('distance_cm', '')
+                illumination = request.json.get('illumination', '')
+                notes = request.json.get('notes', '')
+            else:
+                claimed_identity = ''
+                true_identity = ''
+                is_genuine = True
+                threshold = session_data.get('default_threshold', 0.6)
+                distance_cm = ''
+                illumination = ''
+                notes = ''
+        except Exception as e:
+            print(f"Erro ao processar dados do request: {e}")
+            claimed_identity = ''
+            true_identity = ''
+            is_genuine = True
+            threshold = session_data.get('default_threshold', 0.6)
+            distance_cm = ''
+            illumination = ''
+            notes = ''
+        
+        # Usa as funções existentes de reconhecimento com métricas temporais
+        recognition_result = {
+            'faces_detected': 0,
+            'decision_accept': False,
+            'recognized_identity': None,
+            'score_similarity': None,
+            'liveness_decision_spoof': None,
+            'error_message': None,
+            'face_detection_time': 0.0,
+            'recognition_time': 0.0,
+            'total_processing_time': 0.0
+        }
+        
+        try:
+            # Marca tempo de início do reconhecimento
+            recognition_start_time = datetime.datetime.now()
+            
+            # Usa a função match_with_database existente com threshold da sessão
+            detection_result = match_with_database(frame, database_cache, threshold=threshold)
+            print(f"Resultado do reconhecimento: {detection_result}")
+            
+            # Marca tempo de fim do reconhecimento
+            recognition_end_time = datetime.datetime.now()
+            recognition_duration = (recognition_end_time - recognition_start_time).total_seconds()
+            
+            # Processa o resultado
+            if "Match found:" in str(detection_result):
+                # Extrai o nome do match e o score
+                match_info = str(detection_result).replace("Match found: ", "")
+                if ":" in match_info:
+                    match_name, similarity_score = match_info.split(":", 1)
+                    similarity_score = float(similarity_score)
+                else:
+                    match_name = match_info
+                    similarity_score = 0.8  # Fallback
+                
+                recognition_result['recognized_identity'] = match_name
+                recognition_result['score_similarity'] = similarity_score
+                recognition_result['faces_detected'] = 1
+                recognition_result['face_detection_time'] = recognition_duration * 0.3  # Estimativa
+                recognition_result['recognition_time'] = recognition_duration * 0.7  # Estimativa
+                
+                # CORREÇÃO: Compara identidade reconhecida com reivindicada
+                if claimed_identity and claimed_identity.strip():
+                    # Se há identidade reivindicada, compara com a reconhecida
+                    if match_name.lower().strip() == claimed_identity.lower().strip():
+                        recognition_result['decision_accept'] = True
+                        recognition_result['error_message'] = None
+                    else:
+                        recognition_result['decision_accept'] = False
+                        recognition_result['error_message'] = f"Identidade reconhecida ({match_name}) não confere com a reivindicada ({claimed_identity})"
+                else:
+                    # Se não há identidade reivindicada, aceita qualquer reconhecimento
+                    recognition_result['decision_accept'] = True
+                    recognition_result['error_message'] = None
+            elif "No match found" in str(detection_result):
+                recognition_result['error_message'] = "Nenhuma correspondência encontrada"
+                recognition_result['faces_detected'] = 1
+                recognition_result['decision_accept'] = False
+                recognition_result['recognized_identity'] = "Usuário não identificado"
+                recognition_result['score_similarity'] = 0.0
+                recognition_result['face_detection_time'] = recognition_duration * 0.3
+                recognition_result['recognition_time'] = recognition_duration * 0.7
+            elif "No face detected" in str(detection_result):
+                recognition_result['error_message'] = "Nenhuma face detectada - falha do algoritmo de detecção"
+                recognition_result['faces_detected'] = 0
+                recognition_result['decision_accept'] = False
+                recognition_result['recognized_identity'] = "Nenhuma face detectada"
+                recognition_result['score_similarity'] = 0.0
+                recognition_result['face_detection_time'] = recognition_duration
+                recognition_result['recognition_time'] = 0.0
+            else:
+                recognition_result['error_message'] = f"Erro no reconhecimento: {detection_result}"
+                recognition_result['faces_detected'] = 0
+                recognition_result['decision_accept'] = False
+                recognition_result['recognized_identity'] = "Erro no reconhecimento"
+                recognition_result['score_similarity'] = 0.0
+                recognition_result['face_detection_time'] = recognition_duration * 0.5
+                recognition_result['recognition_time'] = recognition_duration * 0.5
+                
+        except Exception as e:
+            print(f"Erro no processamento de reconhecimento: {e}")
+            recognition_result['error_message'] = f"Erro no processamento: {e}"
+            recognition_result['faces_detected'] = 0
+            recognition_result['decision_accept'] = False
+            recognition_result['recognized_identity'] = "Erro no processamento"
+            recognition_result['score_similarity'] = 0.0
+            recognition_result['face_detection_time'] = 0.0
+            recognition_result['recognition_time'] = 0.0
+        
+        # Calcula tempos de processamento
+        processing_end_time = datetime.datetime.now()
+        total_processing_time = (processing_end_time - processing_start_time).total_seconds()
+        
+        # Salva tentativa no Firebase (sempre salva, mesmo com erro)
+        try:
+            attempt_data = {
+                'session_id': session_id,
+                'image_id': image_id,
+                'claimed_identity': claimed_identity,
+                'true_identity': true_identity,
+                'is_genuine': is_genuine,
+                'decision_accept': recognition_result['decision_accept'],
+                'recognized_identity': recognition_result['recognized_identity'],
+                'score_similarity': recognition_result['score_similarity'],
+                'liveness_decision_spoof': recognition_result['liveness_decision_spoof'],
+                'error_message': recognition_result['error_message'],
+                'faces_detected': recognition_result['faces_detected'],
+                'face_detection_time': recognition_result['face_detection_time'],
+                'recognition_time': recognition_result['recognition_time'],
+                'distance_cm': distance_cm,
+                'illumination': illumination,
+                'notes': notes,
+                'threshold_used': threshold,
+                'continuous_capture': request.json.get('continuous_capture', False) if request.is_json else False,
+                'capture_timestamp': request.json.get('capture_timestamp', '') if request.is_json else '',
+                'processing_time_seconds': total_processing_time,
+                'created_at': datetime.datetime.now().strftime('%Y-%m-%d %H:%M:%S'),
+                'human_correct': None,
+                'human_notes': None
+            }
+            
+            attempt_ref = db.child("TestsModule/attempts").push(attempt_data)
+            attempt_id = attempt_ref.key
+            
+        except Exception as e:
+            print(f"Erro ao salvar tentativa no Firebase: {e}")
+            attempt_id = "error_" + str(uuid.uuid4())[:8]
+        
+        # Atualiza contador de capturas da sessão
+        try:
+            current_captures = session_data.get('current_captures', 0)
+            db.child(f"TestsModule/sessions/{session_id}").update({
+                'current_captures': current_captures + 1
+            })
+        except Exception as e:
+            print(f"Erro ao atualizar contador de capturas: {e}")
+        
+        # Determina se foi sucesso ou erro baseado no resultado
+        success = recognition_result['faces_detected'] > 0 and recognition_result['decision_accept']
+        
+        return jsonify({
+            "success": True,  # Sempre retorna True para não quebrar o frontend
+            "message": "Frame capturado e processado" if success else "Frame capturado com falha no reconhecimento",
+            "attempt_id": attempt_id,
+            "image_path": relative_path,
+            "recognition_result": recognition_result,
+            "processing_success": success,
+            "error_type": "no_face_detected" if recognition_result['faces_detected'] == 0 else "no_match_found" if not recognition_result['decision_accept'] else None
+        })
+        
+    except Exception as e:
+        print(f"Erro na captura de teste: {e}")
+        return jsonify({"success": False, "message": str(e)}), 500
+
+@app.route('/tests/config')
+def tests_config():
+    """Página de configurações do módulo de testes"""
+    if not test_module_enabled:
+        flash("Módulo de testes desabilitado", "warning")
+        return redirect(url_for("home"))
+    
+    try:
+        config_data = db.child("TestsModule/config").get()
+        return render_template('tests/config.html', config=config_data)
+    except Exception as e:
+        print(f"Erro ao carregar configurações: {e}")
+        flash(f"Erro ao carregar configurações: {e}", "error")
+        return redirect(url_for("tests_dashboard"))
+
+@app.route('/tests/config/system', methods=['POST'])
+def tests_config_system():
+    """Salva configurações do sistema principal"""
+    if not test_module_enabled:
+        return jsonify({"success": False, "message": "Módulo de testes desabilitado"}), 403
+    
+    try:
+        data = request.get_json()
+        if not data:
+            return jsonify({"success": False, "message": "Dados inválidos"}), 400
+        
+        # Atualiza variáveis globais do sistema
+        global global_threshold_zoom, global_threshold_normal, global_zoom_factor, global_preprocess_with_zoom
+        
+        if 'threshold_zoom' in data:
+            global_threshold_zoom = float(data['threshold_zoom'])
+            print(f"✅ Threshold zoom atualizado para: {global_threshold_zoom}")
+        if 'threshold_normal' in data:
+            global_threshold_normal = float(data['threshold_normal'])
+            print(f"✅ Threshold normal atualizado para: {global_threshold_normal}")
+        if 'global_zoom' in data:
+            global_zoom_factor = float(data['global_zoom'])
+            print(f"✅ Zoom global atualizado para: {global_zoom_factor}")
+        if 'preprocess_zoom' in data:
+            global_preprocess_with_zoom = bool(data['preprocess_zoom'])
+            print(f"✅ Pré-processamento com zoom: {global_preprocess_with_zoom}")
+        
+        # Salva também no Firebase para persistência
+        try:
+            if db:
+                system_config_ref = db.child("TestsModule/system_config")
+                system_config_ref.set({
+                    'global_threshold_zoom': global_threshold_zoom,
+                    'global_threshold_normal': global_threshold_normal,
+                    'global_zoom_factor': global_zoom_factor,
+                    'global_preprocess_with_zoom': global_preprocess_with_zoom,
+                    'updated_at': datetime.datetime.now().strftime('%Y-%m-%d %H:%M:%S')
+                })
+                print("✅ Configurações do sistema salvas no Firebase")
+            else:
+                print("⚠️ Firebase não disponível, configurações salvas apenas em memória")
+        except Exception as e:
+            print(f"⚠️ Erro ao salvar configurações no Firebase: {e}")
+            # Continua mesmo se o Firebase falhar
+        
+        return jsonify({"success": True, "message": "Configurações do sistema atualizadas com sucesso"})
+    except Exception as e:
+        print(f"Erro ao salvar configurações do sistema: {e}")
+        return jsonify({"success": False, "message": str(e)}), 500
+
+@app.route('/tests/config/module', methods=['POST'])
+def tests_config_module():
+    """Salva configurações do módulo de testes"""
+    if not test_module_enabled:
+        return jsonify({"success": False, "message": "Módulo de testes desabilitado"}), 403
+    
+    try:
+        data = request.get_json()
+        if not data:
+            return jsonify({"success": False, "message": "Dados inválidos"}), 400
+        
+        # Atualiza configurações no Firebase
+        config_ref = db.child("TestsModule/config")
+        current_config = config_ref.get() or {}
+        
+        # Atualiza com novos valores
+        current_config.update({
+            'default_threshold': float(data.get('default_threshold', 0.6)),
+            'default_zoom': float(data.get('default_zoom', 1.0)),
+            'max_tolerance_seconds': int(data.get('max_tolerance_seconds', 30)),
+            'auto_cleanup_days': int(data.get('auto_cleanup_days', 30)),
+            'max_file_size_mb': int(data.get('max_file_size_mb', 10)),
+            'allowed_extensions': data.get('allowed_extensions', 'png,jpg,jpeg'),
+            'updated_at': datetime.datetime.now().strftime('%Y-%m-%d %H:%M:%S')
+        })
+        
+        config_ref.set(current_config)
+        
+        return jsonify({"success": True, "message": "Configurações do módulo atualizadas com sucesso"})
+    except Exception as e:
+        print(f"Erro ao salvar configurações do módulo: {e}")
+        return jsonify({"success": False, "message": str(e)}), 500
+
+@app.route('/tests/audit')
+def tests_audit():
+    """Página de auditoria de tentativas - DESABILITADA"""
+    flash("Módulo de auditoria externa foi desabilitado. Use a auditoria dentro das sessões.", "info")
+    return redirect(url_for("tests_sessions"))
+    
+    try:
+        # Busca todas as tentativas
+        attempts_data = db.child("TestsModule/attempts").get()
+        attempts = []
+        
+        if attempts_data:
+            if isinstance(attempts_data, dict):
+                for attempt_id, attempt_info in attempts_data.items():
+                    if attempt_info:
+                        attempts.append({
+                            'id': attempt_id,
+                            'session_id': attempt_info.get('session_id'),
+                            'claimed_identity': attempt_info.get('claimed_identity'),
+                            'true_identity': attempt_info.get('true_identity'),
+                            'is_genuine': attempt_info.get('is_genuine'),
+                            'decision_accept': attempt_info.get('decision_accept'),
+                            'recognized_identity': attempt_info.get('recognized_identity'),
+                            'score_similarity': attempt_info.get('score_similarity'),
+                            'error_message': attempt_info.get('error_message'),
+                            'created_at': attempt_info.get('created_at', ''),
+                            'human_correct': attempt_info.get('human_correct'),
+                            'human_notes': attempt_info.get('human_notes')
+                        })
+        
+        # Busca todas as sessões para o filtro
+        sessions_data = db.child("TestsModule/sessions").get()
+        sessions = []
+        
+        if sessions_data:
+            if isinstance(sessions_data, dict):
+                for session_id, session_info in sessions_data.items():
+                    if session_info:
+                        sessions.append({
+                            'id': session_id,
+                            'title': session_info.get('title', 'Sessão sem título'),
+                            'description': session_info.get('description', ''),
+                            'operator_name': session_info.get('operator_name', 'N/A'),
+                            'created_at': session_info.get('created_at', 'N/A')
+                        })
+        
+        return render_template('tests/audit.html', attempts=attempts, sessions=sessions)
+    except Exception as e:
+        print(f"Erro na auditoria: {e}")
+        flash(f"Erro ao carregar auditoria: {e}", "error")
+        return redirect(url_for("tests_dashboard"))
+
+@app.route('/tests/attempts/<attempt_id>', methods=['GET'])
+def tests_get_attempt(attempt_id):
+    """Busca dados de uma tentativa específica"""
+    if not test_module_enabled:
+        return jsonify({"success": False, "message": "Módulo de testes desabilitado"}), 403
+    
+    try:
+        # Busca a tentativa no Firebase
+        attempt_ref = db.child(f"TestsModule/attempts/{attempt_id}")
+        attempt_data = attempt_ref.get()
+        
+        if attempt_data:
+            # Busca dados da imagem se disponível
+            image_id = attempt_data.get('image_id')
+            if image_id:
+                image_ref = db.child(f"TestsModule/images/{image_id}")
+                image_data = image_ref.get()
+                if image_data:
+                    attempt_data['image_path'] = image_data.get('relative_path')
+            
+            return jsonify({"success": True, "attempt": attempt_data})
+        else:
+            return jsonify({"success": False, "message": "Tentativa não encontrada"}), 404
+            
+    except Exception as e:
+        print(f"Erro ao buscar tentativa: {e}")
+        return jsonify({"success": False, "message": str(e)}), 500
+
+@app.route('/tests/attempts/<attempt_id>', methods=['PUT'])
+def tests_update_attempt(attempt_id):
+    """Atualiza uma tentativa de reconhecimento"""
+    if not test_module_enabled:
+        return jsonify({"success": False, "message": "Módulo de testes desabilitado"}), 403
+    
+    try:
+        data = request.get_json()
+        human_correct = data.get('human_correct')
+        human_notes = data.get('human_notes', '')
+        
+        # Atualiza no Firebase
+        attempt_ref = db.child(f"TestsModule/attempts/{attempt_id}")
+        attempt_data = attempt_ref.get()
+        
+        if attempt_data:
+            attempt_data['human_correct'] = human_correct
+            attempt_data['human_notes'] = human_notes
+            attempt_data['updated_at'] = datetime.datetime.now().strftime('%Y-%m-%d %H:%M:%S')
+            
+            attempt_ref.set(attempt_data)
+            return jsonify({"success": True, "message": "Tentativa atualizada com sucesso"})
+        else:
+            return jsonify({"success": False, "message": "Tentativa não encontrada"}), 404
+            
+    except Exception as e:
+        print(f"Erro ao atualizar tentativa: {e}")
+        return jsonify({"success": False, "message": str(e)}), 500
+
+@app.route('/tests/attempts/<attempt_id>', methods=['DELETE'])
+def tests_delete_attempt(attempt_id):
+    """Exclui uma tentativa de reconhecimento"""
+    if not test_module_enabled:
+        return jsonify({"success": False, "message": "Módulo de testes desabilitado"}), 403
+    
+    try:
+        # Remove do Firebase
+        attempt_ref = db.child(f"TestsModule/attempts/{attempt_id}")
+        attempt_data = attempt_ref.get()
+        
+        if attempt_data is not None:
+            # Usa delete() para compatibilidade com Firebase
+            attempt_ref.delete()
+            return jsonify({"success": True, "message": "Tentativa excluída com sucesso"})
+        else:
+            return jsonify({"success": False, "message": "Tentativa não encontrada"}), 404
+            
+    except Exception as e:
+        print(f"Erro ao excluir tentativa: {e}")
+        return jsonify({"success": False, "message": str(e)}), 500
+
+@app.route('/tests/analysis/<session_id>')
+def tests_analysis(session_id):
+    """Página de análise de métricas para uma sessão"""
+    if not test_module_enabled:
+        flash("Módulo de testes desabilitado", "warning")
+        return redirect(url_for("home"))
+    
+    try:
+        # Busca dados da sessão
+        session_data = db.child(f"TestsModule/sessions/{session_id}").get()
+        if not session_data:
+            flash("Sessão não encontrada", "error")
+            return redirect(url_for("tests_sessions"))
+        
+        # Busca tentativas da sessão
+        attempts_data = db.child(f"TestsModule/attempts").get()
+        attempts = []
+        
+        if attempts_data:
+            if isinstance(attempts_data, dict):
+                for attempt_id, attempt_info in attempts_data.items():
+                    if attempt_info and attempt_info.get('session_id') == session_id:
+                        attempts.append(attempt_info)
+        
+        # Calcula métricas detalhadas (apenas tentativas auditadas)
+        audited_attempts = [a for a in attempts if a.get('human_correct') is not None]
+        metrics = calculate_detailed_metrics(audited_attempts)
+        
+        # Prepara dados temporais para gráficos
+        time_data = {
+            'timestamps': [],
+            'processing_times': [],
+            'face_detection_times': [],
+            'recognition_times': [],
+            'attempt_numbers': []
+        }
+        
+        for i, attempt in enumerate(attempts):
+            if attempt.get('created_at'):
+                time_data['timestamps'].append(attempt['created_at'])
+                time_data['processing_times'].append(attempt.get('processing_time_seconds', 0))
+                time_data['face_detection_times'].append(attempt.get('face_detection_time', 0))
+                time_data['recognition_times'].append(attempt.get('recognition_time', 0))
+                time_data['attempt_numbers'].append(i + 1)
+        
+        # Calcula médias de tempo
+        avg_processing_time = sum(time_data['processing_times']) / len(time_data['processing_times']) if time_data['processing_times'] else 0
+        avg_face_detection_time = sum(time_data['face_detection_times']) / len(time_data['face_detection_times']) if time_data['face_detection_times'] else 0
+        avg_recognition_time = sum(time_data['recognition_times']) / len(time_data['recognition_times']) if time_data['recognition_times'] else 0
+        
+        # Adiciona métricas de tempo ao objeto metrics
+        metrics['avg_processing_time'] = avg_processing_time
+        metrics['avg_face_detection_time'] = avg_face_detection_time
+        metrics['avg_recognition_time'] = avg_recognition_time
+        metrics['time_data'] = time_data
+        
+        return render_template('tests/analysis.html', 
+                             session_id=session_id, 
+                             session=session_data, 
+                             metrics=metrics)
+    except Exception as e:
+        print(f"Erro na análise: {e}")
+        flash(f"Erro ao carregar análise: {e}", "error")
+        return redirect(url_for("tests_dashboard"))
+
+@app.route('/tests/ranking')
+def tests_ranking():
+    """Página de ranking de equipamentos e performance geral"""
+    if not test_module_enabled:
+        flash("Módulo de testes desabilitado", "warning")
+        return redirect(url_for("home"))
+    
+    try:
+        # Busca todas as sessões
+        sessions_data = db.child("TestsModule/sessions").get()
+        sessions = []
+        
+        if sessions_data:
+            if isinstance(sessions_data, dict):
+                for session_id, session_info in sessions_data.items():
+                    if session_info:
+                        sessions.append({
+                            'id': session_id,
+                            'title': session_info.get('title', 'Sessão sem título'),
+                            'camera_model': session_info.get('camera_model', 'N/A'),
+                            'network_type': session_info.get('network_type', 'N/A'),
+                            'started_at': session_info.get('started_at', ''),
+                            'ended_at': session_info.get('ended_at', '')
+                        })
+        
+        # Busca todas as tentativas
+        attempts_data = db.child("TestsModule/attempts").get()
+        attempts = []
+        
+        if attempts_data:
+            if isinstance(attempts_data, dict):
+                for attempt_id, attempt_info in attempts_data.items():
+                    if attempt_info:
+                        attempts.append(attempt_info)
+        
+        # Calcula métricas por câmera
+        camera_stats = {}
+        for session in sessions:
+            camera = session['camera_model']
+            if camera not in camera_stats:
+                camera_stats[camera] = {
+                    'sessions': 0,
+                    'attempts': 0,
+                    'successful_attempts': 0,
+                    'accuracy': 0,
+                    'precision': 0,
+                    'recall': 0,
+                    'f1_score': 0,
+                    'fmr': 0,
+                    'fnmr': 0,
+                    'eer': 0
+                }
+            camera_stats[camera]['sessions'] += 1
+        
+        # Calcula métricas para cada câmera
+        for camera, stats in camera_stats.items():
+            camera_attempts = [a for a in attempts if a.get('session_id') in [s['id'] for s in sessions if s['camera_model'] == camera]]
+            if camera_attempts:
+                # Apenas tentativas auditadas
+                audited_camera_attempts = [a for a in camera_attempts if a.get('human_correct') is not None]
+                metrics = calculate_detailed_metrics(audited_camera_attempts)
+                stats.update({
+                    'attempts': metrics['total_attempts'],
+                    'successful_attempts': metrics['successful_attempts'],
+                    'accuracy': metrics['accuracy'],
+                    'precision': metrics['precision'],
+                    'recall': metrics['recall'],
+                    'f1_score': metrics['f1_score'],
+                    'fmr': metrics['fmr'],
+                    'fnmr': metrics['fnmr'],
+                    'eer': metrics['eer']
+                })
+        
+        # Calcula métricas gerais (apenas tentativas auditadas)
+        audited_attempts = [a for a in attempts if a.get('human_correct') is not None]
+        general_metrics = calculate_detailed_metrics(audited_attempts)
+        
+        # Ordena câmeras por F1-Score
+        sorted_cameras = sorted(camera_stats.items(), key=lambda x: x[1]['f1_score'], reverse=True)
+        
+        return render_template('tests/ranking.html', 
+                             cameras=sorted_cameras,
+                             general_metrics=general_metrics,
+                             total_sessions=len(sessions),
+                             total_attempts=len(attempts))
+    except Exception as e:
+        print(f"Erro no ranking: {e}")
+        flash(f"Erro ao carregar ranking: {e}", "error")
+        return redirect(url_for("tests_dashboard"))
+
+@app.route('/tests/cameras')
+def tests_get_cameras():
+    """Retorna lista de câmeras disponíveis no sistema"""
+    if not test_module_enabled:
+        return jsonify({"success": False, "message": "Módulo de testes desabilitado"}), 403
+    
+    try:
+        import cv2
+        cameras = []
+        
+        # Câmera integrada (índice 0)
+        try:
+            cap = cv2.VideoCapture(0)
+            if cap.isOpened():
+                # Testa se consegue ler um frame
+                ret, frame = cap.read()
+                if ret and frame is not None:
+                    cameras.append({
+                        'id': 'local',
+                        'name': 'Câmera Integrada',
+                        'type': 'integrated',
+                        'model': 'Sistema',
+                        'resolution': '640x480',
+                        'fps': '15',
+                        'available': True
+                    })
+                cap.release()
+        except Exception as e:
+            print(f"Erro ao testar câmera integrada: {e}")
+        
+        # Câmeras USB (índices 1-10 para detectar mais câmeras)
+        for i in range(1, 11):
+            try:
+                cap = cv2.VideoCapture(i)
+                if cap.isOpened():
+                    # Configura propriedades da câmera
+                    cap.set(cv2.CAP_PROP_FRAME_WIDTH, 640)
+                    cap.set(cv2.CAP_PROP_FRAME_HEIGHT, 480)
+                    cap.set(cv2.CAP_PROP_FPS, 30)
+                    
+                    # Testa se consegue ler um frame com timeout
+                    import time
+                    start_time = time.time()
+                    ret = False
+                    frame = None
+                    
+                    # Tenta ler frame por até 2 segundos
+                    while time.time() - start_time < 2.0:
+                        ret, frame = cap.read()
+                        if ret and frame is not None:
+                            break
+                        time.sleep(0.1)
+                    
+                    if ret and frame is not None:
+                        # Obtém informações da câmera
+                        width = int(cap.get(cv2.CAP_PROP_FRAME_WIDTH))
+                        height = int(cap.get(cv2.CAP_PROP_FRAME_HEIGHT))
+                        fps = int(cap.get(cv2.CAP_PROP_FPS))
+                        
+                        cameras.append({
+                            'id': f'usb_{i}',
+                            'name': f'Câmera USB {i}',
+                            'type': 'usb',
+                            'model': f'USB Camera {i}',
+                            'resolution': f'{width}x{height}',
+                            'fps': str(fps),
+                            'available': True
+                        })
+                        print(f"Câmera USB {i} detectada: {width}x{height} @ {fps}fps")
+                    else:
+                        print(f"Câmera USB {i} não conseguiu capturar frame")
+                
+                cap.release()
+                time.sleep(0.1)  # Pequena pausa entre testes
+                
+            except Exception as e:
+                print(f"Erro ao testar câmera USB {i}: {e}")
+                continue
+        
+        # Câmera IP (sempre disponível, mas não testa conexão)
+        cameras.append({
+            'id': 'ip',
+            'name': 'Câmera IP LIA',
+            'type': 'ip',
+            'model': 'IP Camera',
+            'resolution': '854x480',
+            'fps': '30',
+            'available': True
+        })
+        
+        return jsonify({"success": True, "cameras": cameras})
+    except Exception as e:
+        print(f"Erro ao buscar câmeras: {e}")
+        return jsonify({"success": False, "message": str(e)}), 500
+
+@app.route('/tests/users')
+def tests_get_users():
+    """Retorna lista de usuários cadastrados para seleção"""
+    if not test_module_enabled:
+        return jsonify({"success": False, "message": "Módulo de testes desabilitado"}), 403
+    
+    try:
+        users = []
+        
+        # Busca usuários na tabela Students (mesma lógica da rota /attendance)
+        users_data = db.child("Students").get()
+        
+        if users_data:
+            # Se os dados forem uma lista
+            if isinstance(users_data, list):
+                for i, studentInfo in enumerate(users_data):
+                    if studentInfo is None:
+                        continue  # Pula entradas inválidas
+                    users.append({
+                        'id': str(i),
+                        'name': studentInfo.get("name", "Sem nome"),
+                        'email': studentInfo.get("email", "Sem email"),
+                        'class': studentInfo.get("classes", {}),
+                        'userType': studentInfo.get("userType", "Desconhecido")
+                    })
+            # Se os dados forem um dicionário
+            elif isinstance(users_data, dict):
+                for key, studentInfo in users_data.items():
+                    if studentInfo is None:
+                        continue
+                    users.append({
+                        'id': key,
+                        'name': studentInfo.get("name", "Sem nome"),
+                        'email': studentInfo.get("email", "Sem email"),
+                        'class': studentInfo.get("classes", {}),
+                        'userType': studentInfo.get("userType", "Desconhecido")
+                    })
+        
+        return jsonify({"success": True, "users": users})
+    except Exception as e:
+        print(f"Erro ao buscar usuários: {e}")
+        return jsonify({"success": False, "message": str(e)}), 500
+
+@app.route('/tests/debug/firebase')
+def tests_debug_firebase():
+    """Debug: Lista todas as tabelas do Firebase"""
+    if not test_module_enabled:
+        return jsonify({"success": False, "message": "Módulo de testes desabilitado"}), 403
+    
+    try:
+        # Busca todas as tabelas principais
+        all_data = db.get()
+        tables_info = {}
+        
+        if all_data:
+            for table_name, table_data in all_data.items():
+                if isinstance(table_data, dict):
+                    tables_info[table_name] = {
+                        'count': len(table_data),
+                        'sample_keys': list(table_data.keys())[:5]  # Primeiros 5 IDs
+                    }
+        
+        return jsonify({"success": True, "tables": tables_info})
+    except Exception as e:
+        print(f"Erro ao debug Firebase: {e}")
+        return jsonify({"success": False, "message": str(e)}), 500
+
+@app.route('/tests/audit/pending/<session_id>')
+def tests_audit_pending(session_id):
+    """Retorna tentativas pendentes de auditoria de uma sessão"""
+    if not test_module_enabled:
+        return jsonify({"success": False, "message": "Módulo de testes desabilitado"}), 403
+    
+    try:
+        # Busca tentativas da sessão
+        attempts_data = db.child("TestsModule/attempts").get()
+        pending_attempts = []
+        
+        if attempts_data:
+            if isinstance(attempts_data, dict):
+                for attempt_id, attempt_info in attempts_data.items():
+                    if attempt_info and attempt_info.get('session_id') == session_id:
+                        # Só inclui tentativas não auditadas
+                        if attempt_info.get('human_correct') is None:
+                            # Busca dados da imagem
+                            image_id = attempt_info.get('image_id')
+                            image_data = None
+                            if image_id:
+                                image_ref = db.child(f"TestsModule/images/{image_id}")
+                                image_data = image_ref.get()
+                            
+                            pending_attempts.append({
+                                'id': attempt_id,
+                                'is_genuine': attempt_info.get('is_genuine'),
+                                'decision_accept': attempt_info.get('decision_accept'),
+                                'claimed_identity': attempt_info.get('claimed_identity'),
+                                'true_identity': attempt_info.get('true_identity'),
+                                'recognized_identity': attempt_info.get('recognized_identity'),
+                                'score_similarity': attempt_info.get('score_similarity'),
+                                'error_message': attempt_info.get('error_message'),
+                                'created_at': attempt_info.get('created_at'),
+                                'image_path': image_data.get('relative_path') if image_data else None
+                            })
+        
+        return jsonify({
+            "success": True, 
+            "pending_attempts": pending_attempts
+        })
+    except Exception as e:
+        print(f"Erro ao buscar tentativas pendentes: {e}")
+        return jsonify({"success": False, "message": str(e)}), 500
+
+@app.route('/tests/images/<path:filename>')
+def tests_serve_image(filename):
+    """Serve imagens de teste via upload temporário para Firebase Storage"""
+    if not test_module_enabled:
+        return "Módulo de testes desabilitado", 403
+    
+    try:
+        # Busca a imagem em todos os subdiretórios de data
+        base_path = os.path.join(os.getcwd(), 'data', 'recognition_tests')
+        image_path = None
+        
+        # Lista todos os subdiretórios (datas)
+        for date_dir in os.listdir(base_path):
+            date_path = os.path.join(base_path, date_dir)
+            if os.path.isdir(date_path):
+                temp_path = os.path.join(date_path, filename)
+                if os.path.exists(temp_path):
+                    image_path = temp_path
+                    break
+        
+        # Se não encontrou em nenhum subdiretório, tenta no diretório raiz
+        if not image_path:
+            temp_path = os.path.join(base_path, filename)
+            if os.path.exists(temp_path):
+                image_path = temp_path
+        
+        if not image_path:
+            return "Imagem não encontrada", 404
+        
+        # Faz upload temporário para Firebase Storage
+        bucket = storage.bucket()
+        blob_name = f"temp_audit_images/{filename}"
+        blob = bucket.blob(blob_name)
+        
+        # Upload da imagem
+        blob.upload_from_filename(image_path)
+        
+        # Gera URL temporária (válida por 1 hora)
+        url = blob.generate_signed_url(
+            version="v4",
+            expiration=datetime.timedelta(hours=1),
+            method="GET"
+        )
+        
+        # Retorna a URL da imagem
+        return jsonify({
+            "success": True,
+            "image_url": url,
+            "filename": filename
+        })
+            
+    except Exception as e:
+        print(f"Erro ao servir imagem: {e}")
+        return jsonify({
+            "success": False,
+            "message": f"Erro ao carregar imagem: {e}"
+        }), 500
+
+@app.route('/tests/debug/audit/<session_id>')
+def tests_debug_audit(session_id):
+    """Debug: Verifica dados de auditoria de uma sessão"""
+    if not test_module_enabled:
+        return jsonify({"success": False, "message": "Módulo de testes desabilitado"}), 403
+    
+    try:
+        # Busca tentativas da sessão
+        attempts_data = db.child("TestsModule/attempts").get()
+        session_attempts = []
+        
+        if attempts_data:
+            if isinstance(attempts_data, dict):
+                for attempt_id, attempt_info in attempts_data.items():
+                    if attempt_info and attempt_info.get('session_id') == session_id:
+                        session_attempts.append({
+                            'id': attempt_id,
+                            'is_genuine': attempt_info.get('is_genuine'),
+                            'decision_accept': attempt_info.get('decision_accept'),
+                            'human_correct': attempt_info.get('human_correct'),
+                            'human_notes': attempt_info.get('human_notes'),
+                            'claimed_identity': attempt_info.get('claimed_identity'),
+                            'true_identity': attempt_info.get('true_identity'),
+                            'recognized_identity': attempt_info.get('recognized_identity')
+                        })
+        
+        # Calcula métricas (apenas tentativas auditadas)
+        audited_session_attempts = [a for a in session_attempts if a.get('human_correct') is not None]
+        metrics = calculate_detailed_metrics(audited_session_attempts)
+        
+        return jsonify({
+            "success": True, 
+            "attempts": session_attempts,
+            "metrics": metrics
+        })
+    except Exception as e:
+        print(f"Erro ao debug auditoria: {e}")
+        return jsonify({"success": False, "message": str(e)}), 500
+
+@app.route('/tests/cameras/crud')
+def tests_cameras_crud():
+    """CRUD de câmeras do sistema"""
+    if not test_module_enabled:
+        flash("Módulo de testes desabilitado", "warning")
+        return redirect(url_for("home"))
+    
+    try:
+        # Busca câmeras cadastradas
+        cameras_data = db.child("TestsModule/cameras").get()
+        cameras = []
+        
+        if cameras_data:
+            if isinstance(cameras_data, dict):
+                for camera_id, camera_info in cameras_data.items():
+                    if camera_info:
+                        cameras.append({
+                            'id': camera_id,
+                            'name': camera_info.get('name', ''),
+                            'type': camera_info.get('type', ''),
+                            'model': camera_info.get('model', ''),
+                            'resolution': camera_info.get('resolution', ''),
+                            'fps': camera_info.get('fps', ''),
+                            'description': camera_info.get('description', ''),
+                            'active': camera_info.get('active', True)
+                        })
+        
+        return render_template('tests/cameras_crud.html', cameras=cameras)
+    except Exception as e:
+        print(f"Erro no CRUD de câmeras: {e}")
+        flash(f"Erro ao carregar câmeras: {e}", "error")
+        return redirect(url_for("tests_dashboard"))
+
+@app.route('/tests/cameras/new', methods=['GET', 'POST'])
+def tests_new_camera():
+    """Criar nova câmera"""
+    if not test_module_enabled:
+        flash("Módulo de testes desabilitado", "warning")
+        return redirect(url_for("home"))
+    
+    if request.method == 'POST':
+        try:
+            camera_data = {
+                'name': request.form.get('name', ''),
+                'type': request.form.get('type', ''),
+                'model': request.form.get('model', ''),
+                'resolution': request.form.get('resolution', ''),
+                'fps': request.form.get('fps', ''),
+                'description': request.form.get('description', ''),
+                'active': request.form.get('active') == 'on',
+                'created_at': datetime.datetime.now().strftime('%Y-%m-%d %H:%M:%S')
+            }
+            
+            # Salva no Firebase
+            new_camera_ref = db.child("TestsModule/cameras").push(camera_data)
+            camera_id = new_camera_ref.key
+            
+            flash(f"Câmera '{camera_data['name']}' criada com sucesso! ID: {camera_id}", "success")
+            return redirect(url_for('tests_cameras_crud'))
+            
+        except Exception as e:
+            print(f"Erro ao criar câmera: {e}")
+            flash(f"Erro ao criar câmera: {e}", "error")
+    
+    return render_template('tests/new_camera.html')
+
+@app.route('/tests/cameras/<camera_id>/edit', methods=['GET', 'POST'])
+def tests_edit_camera(camera_id):
+    """Editar câmera existente"""
+    if not test_module_enabled:
+        flash("Módulo de testes desabilitado", "warning")
+        return redirect(url_for("home"))
+    
+    try:
+        # Busca dados da câmera
+        camera_data = db.child(f"TestsModule/cameras/{camera_id}").get()
+        if not camera_data:
+            flash("Câmera não encontrada", "error")
+            return redirect(url_for("tests_cameras_crud"))
+        
+        if request.method == 'POST':
+            try:
+                updated_data = {
+                    'name': request.form.get('name', ''),
+                    'type': request.form.get('type', ''),
+                    'model': request.form.get('model', ''),
+                    'resolution': request.form.get('resolution', ''),
+                    'fps': request.form.get('fps', ''),
+                    'description': request.form.get('description', ''),
+                    'active': request.form.get('active') == 'on',
+                    'updated_at': datetime.datetime.now().strftime('%Y-%m-%d %H:%M:%S')
+                }
+                
+                # Atualiza no Firebase
+                db.child(f"TestsModule/cameras/{camera_id}").update(updated_data)
+                
+                flash(f"Câmera '{updated_data['name']}' atualizada com sucesso!", "success")
+                return redirect(url_for('tests_cameras_crud'))
+                
+            except Exception as e:
+                print(f"Erro ao atualizar câmera: {e}")
+                flash(f"Erro ao atualizar câmera: {e}", "error")
+        
+        return render_template('tests/edit_camera.html', camera=camera_data, camera_id=camera_id)
+        
+    except Exception as e:
+        print(f"Erro ao carregar câmera: {e}")
+        flash(f"Erro ao carregar câmera: {e}", "error")
+        return redirect(url_for("tests_cameras_crud"))
+
+@app.route('/tests/sessions/<session_id>/delete', methods=['POST'])
+def tests_delete_session(session_id):
+    """Exclui uma sessão e todos os seus registros"""
+    if not test_module_enabled:
+        return jsonify({"success": False, "message": "Módulo de testes desabilitado"}), 403
+    
+    try:
+        # Verifica se a sessão existe
+        session_data = db.child(f"TestsModule/sessions/{session_id}").get()
+        if not session_data:
+            return jsonify({"success": False, "message": "Sessão não encontrada"}), 404
+        
+        # Busca todas as tentativas da sessão
+        attempts_data = db.child("TestsModule/attempts").get()
+        attempts_to_delete = []
+        
+        if attempts_data:
+            if isinstance(attempts_data, dict):
+                for attempt_id, attempt_info in attempts_data.items():
+                    if attempt_info and attempt_info.get('session_id') == session_id:
+                        attempts_to_delete.append(attempt_id)
+        
+        # Busca todas as imagens da sessão
+        images_data = db.child("TestsModule/images").get()
+        images_to_delete = []
+        
+        if images_data:
+            if isinstance(images_data, dict):
+                for image_id, image_info in images_data.items():
+                    if image_info and image_info.get('session_id') == session_id:
+                        images_to_delete.append(image_id)
+        
+        # Remove tentativas
+        for attempt_id in attempts_to_delete:
+            try:
+                db.child(f"TestsModule/attempts/{attempt_id}").delete()
+            except Exception as e:
+                print(f"Erro ao excluir tentativa {attempt_id}: {e}")
+        
+        # Remove imagens
+        for image_id in images_to_delete:
+            try:
+                db.child(f"TestsModule/images/{image_id}").delete()
+            except Exception as e:
+                print(f"Erro ao excluir imagem {image_id}: {e}")
+        
+        # Remove a sessão
+        try:
+            db.child(f"TestsModule/sessions/{session_id}").delete()
+        except Exception as e:
+            print(f"Erro ao excluir sessão {session_id}: {e}")
+            return jsonify({"success": False, "message": f"Erro ao excluir sessão: {e}"}), 500
+        
+        return jsonify({
+            "success": True, 
+            "message": f"Sessão excluída com sucesso. Removidos: {len(attempts_to_delete)} tentativas e {len(images_to_delete)} imagens"
+        })
+        
+    except Exception as e:
+        print(f"Erro ao excluir sessão: {e}")
+        return jsonify({"success": False, "message": str(e)}), 500
+
+@app.route('/tests/cameras/<camera_id>/delete', methods=['POST'])
+def tests_delete_camera(camera_id):
+    """Excluir câmera"""
+    if not test_module_enabled:
+        return jsonify({"success": False, "message": "Módulo de testes desabilitado"}), 403
+    
+    try:
+        # Remove do Firebase
+        camera_ref = db.child(f"TestsModule/cameras/{camera_id}")
+        camera_data = camera_ref.get()
+        
+        if camera_data is not None:
+            camera_ref.delete()
+            return jsonify({"success": True, "message": "Câmera excluída com sucesso"})
+        else:
+            return jsonify({"success": False, "message": "Câmera não encontrada"}), 404
+            
+    except Exception as e:
+        print(f"Erro ao excluir câmera: {e}")
+        return jsonify({"success": False, "message": str(e)}), 500
+
+@app.route('/tests/export/<session_id>')
+def tests_export(session_id):
+    """Exporta dados de uma sessão em CSV"""
+    if not test_module_enabled:
+        return jsonify({"success": False, "message": "Módulo de testes desabilitado"}), 403
+    
+    try:
+        # Busca dados da sessão
+        session_data = db.child(f"TestsModule/sessions/{session_id}").get()
+        if not session_data:
+            return jsonify({"success": False, "message": "Sessão não encontrada"}), 404
+        
+        # Busca tentativas da sessão
+        attempts_data = db.child(f"TestsModule/attempts").get()
+        attempts = []
+        
+        if attempts_data:
+            if isinstance(attempts_data, dict):
+                for attempt_id, attempt_info in attempts_data.items():
+                    if attempt_info and attempt_info.get('session_id') == session_id:
+                        attempts.append(attempt_info)
+        
+        # Cria CSV
+        import csv
+        import io
+        
+        output = io.StringIO()
+        writer = csv.writer(output)
+        
+        # Cabeçalho com informações da sessão
+        writer.writerow([
+            'SESSION_ID', 'SESSION_TITLE', 'SESSION_DESCRIPTION', 'OPERATOR_NAME',
+            'CAMERA_MODEL', 'NETWORK_TYPE', 'POSE_TYPE', 'BACKGROUND_TYPE',
+            'DEFAULT_THRESHOLD', 'DEFAULT_ZOOM', 'STARTED_AT', 'ENDED_AT',
+            'ATTEMPT_ID', 'CLAIMED_IDENTITY', 'TRUE_IDENTITY', 'IS_GENUINE',
+            'DECISION_ACCEPT', 'RECOGNIZED_IDENTITY', 'SCORE_SIMILARITY',
+            'ERROR_MESSAGE', 'DISTANCE_CM', 'ILLUMINATION', 'NOTES',
+            'THRESHOLD_USED', 'HUMAN_CORRECT', 'HUMAN_NOTES', 'CREATED_AT',
+            'CONTINUOUS_CAPTURE', 'CAPTURE_TIMESTAMP', 'PROCESSING_TIME_SECONDS'
+        ])
+        
+        # Dados
+        for attempt in attempts:
+            writer.writerow([
+                session_id,
+                session_data.get('title', ''),
+                session_data.get('description', ''),
+                session_data.get('operator_name', ''),
+                session_data.get('camera_model', ''),
+                session_data.get('network_type', ''),
+                session_data.get('pose_type', ''),
+                session_data.get('background_type', ''),
+                session_data.get('default_threshold', ''),
+                session_data.get('default_zoom', ''),
+                session_data.get('started_at', ''),
+                session_data.get('ended_at', ''),
+                attempt.get('id', ''),
+                attempt.get('claimed_identity', ''),
+                attempt.get('true_identity', ''),
+                attempt.get('is_genuine', ''),
+                attempt.get('decision_accept', ''),
+                attempt.get('recognized_identity', ''),
+                attempt.get('score_similarity', ''),
+                attempt.get('error_message', ''),
+                attempt.get('distance_cm', ''),
+                attempt.get('illumination', ''),
+                attempt.get('notes', ''),
+                attempt.get('threshold_used', ''),
+                attempt.get('human_correct', ''),
+                attempt.get('human_notes', ''),
+                attempt.get('created_at', ''),
+                attempt.get('continuous_capture', ''),
+                attempt.get('capture_timestamp', ''),
+                attempt.get('processing_time_seconds', '')
+            ])
+        
+        # Retorna CSV
+        output.seek(0)
+        response = make_response(output.getvalue())
+        response.headers["Content-Disposition"] = f"attachment; filename=session_{session_id}_export.csv"
+        response.headers["Content-type"] = "text/csv"
+        return response
+        
+    except Exception as e:
+        print(f"Erro na exportação: {e}")
         return jsonify({"success": False, "message": str(e)}), 500
 
 if __name__ == "__main__":
