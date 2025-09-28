@@ -1,0 +1,21 @@
+<!-- Componente de Header Unificado para o Sistema -->
+<header>
+    <div class="header-content">
+        <div class="logo">
+            <div class="logo-icon">
+                <i class="fas fa-user-check"></i>
+            </div>
+            <div class="logo-text">
+                <h1>Sistema de Presença</h1>
+                <p>Laboratório de Inteligência Aplicada</p>
+            </div>
+        </div>
+        <nav class="main-nav">
+            <a href="/" class="nav-link {% if active_page == 'home' %}active{% endif %}">Início</a>
+            <a href="/recognize" class="nav-link {% if active_page == 'recognize' %}active{% endif %}">Registrar Presença</a>
+            <a href="/real_time" class="nav-link {% if active_page == 'real_time' %}active{% endif %}">Monitoramento</a>
+            <a href="/tests" class="nav-link {% if active_page == 'tests' %}active{% endif %}">Testes</a>
+            <a href="/attendance" class="nav-link {% if active_page == 'attendance' %}active{% endif %}">Gestão</a>
+        </nav>
+    </div>
+</header>

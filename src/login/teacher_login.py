@@ -21,13 +21,8 @@ TEACHER_PASSWORD_HASH = config["teacher"]["password_hash"]
 @teacher_bp.route("/teacher_login", methods=["GET", "POST"])
 def teacher_login():
     try:
-        if request.method == "POST":
-            password = request.form.get("password")
-            if check_password_hash(TEACHER_PASSWORD_HASH, password):
-                return redirect(url_for("attendance"))
-            else:
-                flash("Incorrect password")
-        return render_template("teacher_login.html")
+        # Redireciona diretamente para a página de gestão sem verificação de senha
+        return redirect(url_for("attendance"))
     except Exception as e:
-        print(f"Erro ao processar login do professor: {e}")
-        return "Erro ao processar login do professor"
+        print(f"Erro ao processar redirecionamento: {e}")
+        return "Erro ao processar redirecionamento"

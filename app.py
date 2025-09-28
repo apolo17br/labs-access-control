@@ -137,6 +137,14 @@ face_cache = {}
 cache_threshold = 1.0  # segundos
 attendance_registered = set()  # Alunos que tiveram presença registrada
 
+# NOVO: Controle de estado de detecção para reconhecimento múltiplo
+user_detection_state = {}  # Rastreia se o usuário está sendo detectado atualmente
+user_last_detection_time = {}  # Último tempo de detecção
+DETECTION_TIMEOUT = 2.0  # Tempo em segundos para considerar que a detecção foi perdida
+
+# NOVO: Configuração para salvamento de capturas do monitoramento em tempo real
+CAPTURES_BASE_DIR = "data/capturas"  # Pasta base para capturas do monitoramento
+
 # Carrega o banco de dados uma vez e cria um cache simples
 database_cache = {}
 
@@ -185,24 +193,44 @@ def submit_info():
         email = request.form.get("email")
         userType = request.form.get("userType")
         classes = request.form.getlist("classes")  # Get all selected classes
-        password = request.form.get("password")
 
-        # Get the last uploaded image
-        if not hasattr(app, 'last_captured_image') or not app.last_captured_image:
-             flash("Erro: Nenhuma imagem foi capturada recentemente.", "error")
-             return redirect(url_for("add_info"))
+        # Get the uploaded image file
+        uploaded_file = request.files.get('file')
+        if not uploaded_file or uploaded_file.filename == '':
+            flash("Erro: Nenhuma imagem foi enviada.", "error")
+            return redirect(url_for("add_info"))
 
-        studentId, _ = os.path.splitext(app.last_captured_image)
-        # Use the absolute path from app.config
-        fileName = os.path.join(app.config["UPLOAD_FOLDER"], app.last_captured_image)
+        # Carrega os dados dos alunos do Firebase para gerar ID
+        students_data = db.child("Students").get()
+        try:
+            # Obtém o último ID de estudante do banco de dados
+            if isinstance(students_data, list):
+                studentId = len(students_data)
+            elif isinstance(students_data, dict):
+                studentId = len(students_data)
+            else:
+                studentId = 1
+        except (TypeError, AttributeError):
+            studentId = 1
 
+        # Define o nome do arquivo
+        filename = f"{studentId}.png"
+        fileName = os.path.join(app.config["UPLOAD_FOLDER"], filename)
+
+        # Garante que o diretório existe
+        os.makedirs(app.config["UPLOAD_FOLDER"], exist_ok=True)
+
+        # Salva o arquivo
+        uploaded_file.save(fileName)
+
+        # Verifica se o arquivo foi salvo corretamente
         if not os.path.exists(fileName):
-            flash(f"Erro: Arquivo de imagem não encontrado: {fileName}", "error")
+            flash("Erro: Falha ao salvar a imagem.", "error")
             return redirect(url_for("add_info"))
 
         data = cv2.imread(fileName)
         if data is None:
-            flash(f"Erro ao ler imagem: {fileName}", "error")
+            flash("Erro: Falha ao processar a imagem enviada.", "error")
             return redirect(url_for("add_info"))
 
         # Detect faces in the image
@@ -252,12 +280,17 @@ def submit_info():
             "email": email,
             "userType": userType,
             "classes": {class_: int("0") for class_ in classes},
-            "password": password,
-            "embeddings": embedding,  # O embedding já é uma lista, não precisa acessar o índice 0
+            "embeddings": embedding  # O embedding já é uma lista, não precisa acessar o índice 0
         }
 
         # Salva os dados do aluno
         db.child(f"Students/{studentId}").set(student_data)
+        
+        # Faz upload da imagem para o Firebase Storage
+        upload_error, upload_message = upload_database(filename)
+        if upload_error:
+            print(f"Erro no upload da imagem: {upload_message}")
+            # Continua mesmo com erro de upload, pois a imagem já está salva localmente
         
         # Recarrega o cache de embeddings para reconhecer o novo usuário imediatamente
         reload_database_cache()
@@ -552,8 +585,20 @@ def gen_frames_real_time():
     frame_count = 0
     current_time = time.time()
     
-    # Referência local para registros de presença para evitar duplicados na mesma sessão
-    session_recognized = set(attendance_registered)
+    # Permite múltiplos registros do mesmo usuário - removido o bloqueio
+    # session_recognized = set(attendance_registered)  # REMOVIDO: permite múltiplos registros
+    
+    # Verifica se a câmera está disponível
+    if camera_manager.current_camera is None or camera_manager.current_camera_type is None:
+        print("Câmera não disponível - retornando frame em branco")
+        # Retorna um frame em branco em vez de tentar inicializar
+        blank_frame = np.zeros((480, 640, 3), np.uint8)
+        cv2.putText(blank_frame, "Câmera não disponível", (50, 240), cv2.FONT_HERSHEY_SIMPLEX, 1, (0, 0, 255), 2)
+        _, buffer = cv2.imencode(".jpg", blank_frame, [cv2.IMWRITE_JPEG_QUALITY, 50])
+        frame_bytes = buffer.tobytes()
+        yield (b"--frame\r\n"
+               b"Content-Type: image/jpeg\r\n\r\n" + frame_bytes + b"\r\n")
+        return
     
     try:
         while True:
@@ -583,7 +628,23 @@ def gen_frames_real_time():
             frame_count = 0
             current_time = time.time()
 
-            # --- Aplicar Zoom e Pré-processamento (mantido como está) ---
+            # NOVO: Verifica se alguma detecção foi perdida (timeout)
+            users_to_remove = []
+            for user, last_time in user_last_detection_time.items():
+                time_diff = current_time - last_time
+                if time_diff > DETECTION_TIMEOUT:
+                    # Detecção perdida - marca como não detectado
+                    if user in user_detection_state and user_detection_state[user]:
+                        user_detection_state[user] = False
+                        print(f"🔍 TIMEOUT: Detecção perdida para {user} após {time_diff:.2f}s - pode ser detectado novamente")
+                    users_to_remove.append(user)
+            
+            # Remove usuários que não foram detectados há muito tempo
+            for user in users_to_remove:
+                if user in user_last_detection_time:
+                    del user_last_detection_time[user]
+
+            # --- Aplicar Zoom ---
             if global_zoom_factor > 1.0:
                 try:
                     h, w = frame.shape[:2]
@@ -616,18 +677,20 @@ def gen_frames_real_time():
                         
                         # Redimensionar a região cortada de volta ao tamanho original do frame
                         if cropped_frame.size > 0:
-                            # NOVO: só aplica pré-processamento se a flag estiver True
-                            if global_preprocess_with_zoom:
-                                processed_frame = preprocess_frame(cropped_frame, apply_sharpen=True)
-                            else:
-                                processed_frame = cropped_frame
-                            frame = cv2.resize(processed_frame, (w, h), interpolation=cv2.INTER_LINEAR)
+                            frame = cv2.resize(cropped_frame, (w, h), interpolation=cv2.INTER_LINEAR)
                         else:
                             print("Aviso: Corte do zoom resultou em frame vazio. Usando frame original.")
                     else:
                         print("Aviso: Frame inválido para aplicar zoom (dimensões 0).")
                 except Exception as e_zoom:
-                    print(f"Erro ao aplicar zoom e pré-processamento: {e_zoom}")
+                    print(f"Erro ao aplicar zoom: {e_zoom}")
+            
+            # --- Aplicar Pré-processamento (independente do zoom) ---
+            if global_preprocess_with_zoom:
+                try:
+                    frame = preprocess_frame(frame, apply_sharpen=True)
+                except Exception as e_preprocess:
+                    print(f"Erro ao aplicar pré-processamento: {e_preprocess}")
             # --- FIM: Aplicar Zoom e Pré-processamento ---
                 
             # Reduz o tamanho da imagem para uma detecção mais rápida
@@ -647,7 +710,7 @@ def gen_frames_real_time():
                        cv2.FONT_HERSHEY_SIMPLEX, 0.6, (255, 255, 255), 1)
             cv2.putText(stats_frame, f"Zoom: {global_zoom_factor:.1f}x", (10, y_offset + 25), 
                        cv2.FONT_HERSHEY_SIMPLEX, 0.6, (255, 255, 255), 1)
-            cv2.putText(stats_frame, f"Camera: {camera_manager.current_camera_type.upper()}", (10, y_offset + 50), 
+            cv2.putText(stats_frame, f"Camera: {(camera_manager.current_camera_type or 'NONE').upper()}", (10, y_offset + 50), 
                        cv2.FONT_HERSHEY_SIMPLEX, 0.6, (255, 255, 255), 1)
             cv2.putText(stats_frame, f"Faces detectadas: {len(faces) if faces is not None else 0}", (10, y_offset + 75), 
                        cv2.FONT_HERSHEY_SIMPLEX, 0.6, (255, 255, 255), 1)
@@ -730,20 +793,53 @@ def gen_frames_real_time():
                     cv2.putText(combined_frame, label, (x, y-5),
                                 cv2.FONT_HERSHEY_SIMPLEX, 0.5, color, 1)
                     
-                    # Lógica para disparar o modal de reconhecimento (mantida como está)
+                    # Lógica para disparar o modal de reconhecimento baseada no estado de detecção
                     if is_match and label != "Desconhecido":
-                        # Verifica se já foi detectado nesta sessão do stream atual
-                        if label not in user_detection_times:
-                            user_detection_times[label] = current_time
-                            user_modal_triggered[label] = False
-                        elif (current_time - user_detection_times[label] >= 1.5) and not user_modal_triggered[label]:
+                        # Atualiza o tempo da última detecção
+                        user_last_detection_time[label] = current_time
+                        
+                        # Verifica se é uma nova detecção (usuário não estava sendo detectado antes)
+                        # OU se passou tempo suficiente desde a última detecção (permite múltiplos registros)
+                        should_register = False
+                        if label not in user_detection_state or not user_detection_state[label]:
+                            should_register = True
+                            print(f"🔍 NOVA DETECÇÃO: {label} - primeira detecção")
+                        elif label in user_last_detection_time:
+                            time_since_last = current_time - user_last_detection_time[label]
+                            if time_since_last > DETECTION_TIMEOUT:
+                                should_register = True
+                                print(f"🔍 RE-DETECÇÃO: {label} - passou {time_since_last:.2f}s desde última detecção")
+                        
+                        if should_register:
+                            # Nova detecção - registra presença
+                            user_detection_state[label] = True
+                            print(f"🔍 REGISTRANDO: {label} - registrando presença")
+                            print(f"🔍 REGISTRANDO: Estado anterior: {user_detection_state.get(label, 'não existia')}")
                             recognized_events.append({"user": label, "timestamp": current_time})
-                            user_modal_triggered[label] = True
                             
-                            # Registra a presença no banco de dados se ainda não foi registrada nesta sessão do servidor
-                            if label not in session_recognized:
+                            # NOVO: Salva captura do usuário reconhecido (frame original sem bounding box)
+                            capture_info = None
+                            try:
+                                import datetime
+                                capture_timestamp = datetime.datetime.now()
+                                # Usa o frame original (antes de desenhar bounding boxes) para salvar
+                                capture_info = save_monitoring_capture(frame, label, capture_timestamp)
+                                if capture_info:
+                                    print(f"Captura salva com sucesso para {label}: {capture_info['relative_path']}")
+                                    print(f"Informações completas da captura: {capture_info}")
+                                else:
+                                    print(f"Falha ao salvar captura para {label}")
+                            except Exception as e:
+                                print(f"Erro ao salvar captura para {label}: {e}")
+                                import traceback
+                                print(traceback.format_exc())
+                            
+                            # Registra a presença no banco de dados (permite múltiplos registros do mesmo usuário)
                                 try:
-                                    print(f"Registrando presença para {label}")
+                                    print(f"🔍 DEBUG: Registrando presença para {label}")
+                                    print(f"🔍 DEBUG: Estado atual de detecção: {user_detection_state}")
+                                    print(f"🔍 DEBUG: Tempo atual: {current_time}")
+                                    print(f"🔍 DEBUG: should_register: {should_register}")
                                     current_students_data = db.child("Students").get()
                                     
                                     if isinstance(current_students_data, list):
@@ -753,13 +849,13 @@ def gen_frames_real_time():
                                                 
                                                 for lab_code in classes_info:
                                                     current_count = classes_info.get(lab_code, 0)
-                                                    print(f"Incrementando presença em {lab_code} de {current_count} para {current_count + 1}")
+                                                    print(f"🔍 INCREMENTANDO: Presença em {lab_code} de {current_count} para {current_count + 1}")
                                                     db.child(f"Students/{i}/classes/{lab_code}").set(current_count + 1)
+                                                    print(f"🔍 CHAMANDO REGISTER_ATTENDANCE: {str(i)}, {label}, {lab_code}")
                                                     register_attendance(str(i), label, lab_code, "Monitoramento em Tempo Real")
                                                 
-                                                # Adiciona aos dois conjuntos - o global e o local
+                                            # Adiciona ao conjunto global (mantido para compatibilidade)
                                                 attendance_registered.add(label)
-                                                session_recognized.add(label)
                                                 break
                                     
                                     elif isinstance(current_students_data, dict):
@@ -769,18 +865,27 @@ def gen_frames_real_time():
                                                 
                                                 for lab_code in classes_info:
                                                     current_count = classes_info.get(lab_code, 0)
-                                                    print(f"Incrementando presença em {lab_code} de {current_count} para {current_count + 1}")
+                                                    print(f"🔍 INCREMENTANDO: Presença em {lab_code} de {current_count} para {current_count + 1}")
                                                     db.child(f"Students/{student_id}/classes/{lab_code}").set(current_count + 1)
-                                                    register_attendance(str(student_id), label, lab_code, "Monitoramento em Tempo Real")
                                                 
-                                                # Adiciona aos dois conjuntos - o global e o local
+                                                # Debug: verifica se capture_info está disponível
+                                                if capture_info:
+                                                    print(f"🔍 REGISTRANDO: Presença com captura para {label} em {lab_code}")
+                                                else:
+                                                    print(f"🔍 REGISTRANDO: Presença SEM captura para {label} em {lab_code}")
+                                                
+                                                print(f"🔍 CHAMANDO REGISTER_ATTENDANCE: {str(student_id)}, {label}, {lab_code}")
+                                                register_attendance(str(student_id), label, lab_code, "Monitoramento em Tempo Real", capture_info)
+                                            
+                                            # Adiciona ao conjunto global (mantido para compatibilidade)
                                                 attendance_registered.add(label)
-                                                session_recognized.add(label)
                                                 break
                                     
-                                    print(f"Presença registrada com sucesso para {label}")
+                                    print(f"✅ Presença registrada com sucesso para {label}")
                                 except Exception as e:
-                                    print(f"Erro ao registrar presença para {label}: {e}")
+                                    print(f"❌ Erro ao registrar presença para {label}: {e}")
+                                import traceback
+                                print(traceback.format_exc())
             
             # Codifica o frame combinado em JPEG
             _, buffer = cv2.imencode(".jpg", combined_frame, [cv2.IMWRITE_JPEG_QUALITY, 50])
@@ -1428,6 +1533,18 @@ def real_time():
 @app.route('/video_feed_real_time')
 def video_feed_real_time():
     """Rota para o feed de vídeo em tempo real"""
+    # Só inicializa a câmera se ela não estiver ativa
+    if camera_manager.current_camera is None or camera_manager.current_camera_type is None:
+        print("Inicializando câmera para feed de vídeo em tempo real...")
+        try:
+            camera_manager.initialize_local_camera()
+            camera_manager.current_camera = camera_manager.local_camera
+            camera_manager.current_camera_type = "local"
+            camera_manager.consecutive_errors = 0
+            print("Câmera inicializada com sucesso")
+        except Exception as e:
+            print(f"Erro ao inicializar câmera: {e}")
+    
     return Response(gen_frames_real_time(),
                     mimetype='multipart/x-mixed-replace; boundary=frame',
                     headers={
@@ -1517,6 +1634,7 @@ def edit_student(student_id):
         name = data.get('name')
         email = data.get('email')
         userType = data.get('userType')
+        classes = data.get('classes', [])
         
         if not name or not email or not userType:
             return jsonify({"success": False, "message": "Campos obrigatórios não informados"}), 400
@@ -1540,6 +1658,19 @@ def edit_student(student_id):
                 updated_student["name"] = name
                 updated_student["email"] = email
                 updated_student["userType"] = userType
+                
+                # Processa as classes selecionadas
+                if classes:
+                    # Cria um dicionário com as classes selecionadas
+                    classes_dict = {}
+                    for class_code in classes:
+                        if class_code:  # Só adiciona se não estiver vazio
+                            classes_dict[class_code] = 0  # Inicializa com 0 presenças
+                    updated_student["classes"] = classes_dict
+                else:
+                    # Se nenhuma classe foi selecionada, remove o campo classes
+                    if "classes" in updated_student:
+                        del updated_student["classes"]
                 
                 # Atualiza o aluno no Firebase
                 db.child(f"Students/{student_id}").set(updated_student)
@@ -1596,6 +1727,8 @@ def get_attendance_history(student_id):
         # Obtém parâmetros de filtro da requisição
         filter_date = request.args.get('date')
         filter_month = request.args.get('month')  # formato: MM/YYYY
+        filter_type = request.args.get('type')  # 'manual' ou 'automatic'
+        punch_control = request.args.get('punch_control') == 'true'
         
         # Busca os dados do aluno no Firebase
         student_data = db.child(f"Students/{student_id}").get()
@@ -1625,11 +1758,49 @@ def get_attendance_history(student_id):
                         if isinstance(record, dict):
                             # Cria um dicionário com os dados do registro
                             record_data = {
+                                "id": record_id,  # Inclui o ID do registro
                                 "timestamp": record.get("timestamp", ""),
                                 "class": record.get("class", ""),
                                 "source": record.get("source", ""),
-                                "date": record.get("date", "")
+                                "date": record.get("date", ""),
+                                "is_manual": record.get("is_manual", False),
+                                "is_disregarded": record.get("is_disregarded", False),
+                                "manual_reason": record.get("manual_reason", ""),
+                                "disregard_reason": record.get("disregard_reason", ""),
+                                "capture_info": record.get("capture_info", None),  # NOVO: inclui informações de captura
+                                # Campos de auditoria
+                                "audit_status": record.get("audit_status", "pending"),
+                                "audit_result": record.get("audit_result", None),
+                                "audit_notes": record.get("audit_notes", None),
+                                "audit_timestamp": record.get("audit_timestamp", None),
+                                "audit_by": record.get("audit_by", None)
                             }
+                            
+                            # Debug: verifica se há informações de captura
+                            if record.get("capture_info"):
+                                print(f"Registro {record_id} tem informações de captura: {record.get('capture_info')}")
+                            else:
+                                print(f"Registro {record_id} NÃO tem informações de captura")
+                                
+                                # NOVO: Busca imagem correspondente baseada no nome do usuário e horário
+                                # Apenas para registros que NÃO foram inseridos manualmente
+                                source = record.get("source", "")
+                                if source and "manual" not in source.lower():
+                                    student_name = record.get("student_name", "")
+                                    timestamp = record.get("timestamp", "")
+                                    
+                                    if student_name and timestamp:
+                                        print(f"Buscando imagem correspondente para {student_name} às {timestamp}")
+                                        matching_image = find_matching_capture_image(student_name, timestamp)
+                                        
+                                        if matching_image:
+                                            print(f"✅ Imagem encontrada para {student_name}: {matching_image['filename']}")
+                                            # Adiciona as informações da imagem ao registro
+                                            record_data["capture_info"] = matching_image
+                                        else:
+                                            print(f"❌ Nenhuma imagem encontrada para {student_name} às {timestamp}")
+                                else:
+                                    print(f"Registro manual detectado - não buscando imagem: {source}")
                             
                             # Adiciona à lista completa para opções de filtro
                             all_records.append(record_data)
@@ -1674,8 +1845,35 @@ def get_attendance_history(student_id):
                                 "timestamp": record.get("timestamp", ""),
                                 "class": record.get("class", ""),
                                 "source": record.get("source", ""),
-                                "date": record.get("date", "")
+                                "date": record.get("date", ""),
+                                "capture_info": record.get("capture_info", None),  # NOVO: inclui informações de captura
+                                # Campos de auditoria
+                                "audit_status": record.get("audit_status", "pending"),
+                                "audit_result": record.get("audit_result", None),
+                                "audit_notes": record.get("audit_notes", None),
+                                "audit_timestamp": record.get("audit_timestamp", None),
+                                "audit_by": record.get("audit_by", None)
                             }
+                            
+                            # NOVO: Busca imagem correspondente se não há capture_info
+                            if not record_data["capture_info"]:
+                                # Apenas para registros que NÃO foram inseridos manualmente
+                                source = record.get("source", "")
+                                if source and "manual" not in source.lower():
+                                    student_name = record.get("student_name", "")
+                                    timestamp = record.get("timestamp", "")
+                                    
+                                    if student_name and timestamp:
+                                        print(f"Buscando imagem correspondente para {student_name} às {timestamp} (formato lista)")
+                                        matching_image = find_matching_capture_image(student_name, timestamp)
+                                        
+                                        if matching_image:
+                                            print(f"✅ Imagem encontrada para {student_name}: {matching_image['filename']}")
+                                            record_data["capture_info"] = matching_image
+                                        else:
+                                            print(f"❌ Nenhuma imagem encontrada para {student_name} às {timestamp}")
+                                else:
+                                    print(f"Registro manual detectado (formato lista) - não buscando imagem: {source}")
                             
                             # Adiciona à lista completa para opções de filtro
                             all_records.append(record_data)
@@ -1759,6 +1957,36 @@ def get_attendance_history(student_id):
         print(f"Opções de datas disponíveis: {unique_dates}")
         print(f"Opções de meses disponíveis: {unique_months}")
         
+        # Aplica filtro de controle de ponto se solicitado
+        if punch_control:
+            # Agrupa registros por data
+            grouped_by_date = {}
+            for record in history:
+                date = record.get("date", "")
+                if date not in grouped_by_date:
+                    grouped_by_date[date] = []
+                grouped_by_date[date].append(record)
+            
+            # Para cada data, pega apenas o primeiro e último registro
+            punch_control_history = []
+            for date, records in grouped_by_date.items():
+                if len(records) > 0:
+                    # Ordena por timestamp
+                    sorted_records = sorted(records, key=lambda x: x.get("timestamp", ""))
+                    
+                    # Adiciona o primeiro registro (entrada)
+                    first_record = sorted_records[0].copy()
+                    first_record["punch_type"] = "entry"
+                    punch_control_history.append(first_record)
+                    
+                    # Se há mais de um registro, adiciona o último (saída)
+                    if len(sorted_records) > 1:
+                        last_record = sorted_records[-1].copy()
+                        last_record["punch_type"] = "exit"
+                        punch_control_history.append(last_record)
+            
+            history = punch_control_history
+        
         return jsonify({
             "success": True, 
             "history": history,
@@ -1773,7 +2001,7 @@ def get_attendance_history(student_id):
         print(traceback.format_exc())  # Imprime o stack trace completo
         return jsonify({"success": False, "message": str(e)})
 
-def register_attendance(student_id, student_name, class_name, source):
+def register_attendance(student_id, student_name, class_name, source, capture_info=None):
     """
     Função auxiliar para registrar presença com detalhes
     """
@@ -1783,7 +2011,9 @@ def register_attendance(student_id, student_name, class_name, source):
         timestamp = now.strftime("%Y-%m-%d %H:%M:%S")
         date = now.strftime("%d/%m/%Y")
         
-        print(f"Tentando registrar presença para aluno {student_name} (ID: {student_id}) na disciplina {class_name}")
+        print(f"🔍 REGISTER_ATTENDANCE: Tentando registrar presença para aluno {student_name} (ID: {student_id}) na disciplina {class_name}")
+        print(f"🔍 REGISTER_ATTENDANCE: Source: {source}")
+        print(f"🔍 REGISTER_ATTENDANCE: Capture info: {capture_info}")
         
         # Cria o registro de presença
         attendance_record = {
@@ -1791,17 +2021,54 @@ def register_attendance(student_id, student_name, class_name, source):
             "date": date,
             "class": class_name,
             "source": source,
-            "student_name": student_name
+            "student_name": student_name,
+            # Campos de auditoria
+            "audit_status": "pending",  # pending, audited
+            "audit_result": None,  # tp, fp, tn, fn
+            "audit_notes": None,
+            "audit_timestamp": None,
+            "audit_by": None,
+            "processing_time": None,
+            "recognition_time": None,
+            "face_detection_time": None
         }
+        
+        # Adiciona informações da captura se disponível
+        if capture_info:
+            print(f"Adicionando informações de captura para {student_name}: {capture_info}")
+            attendance_record["capture_info"] = {
+                "uuid": capture_info.get("uuid"),
+                "filename": capture_info.get("filename"),
+                "capture_url": capture_info.get("capture_url"),
+                "timestamp": capture_info.get("timestamp"),
+                "width": capture_info.get("width"),
+                "height": capture_info.get("height")
+            }
+            print(f"Informações de captura adicionadas: {attendance_record['capture_info']}")
+        else:
+            print(f"Nenhuma informação de captura disponível para {student_name}")
         
         print(f"Dados do registro: {attendance_record}")
         
         # Adiciona o registro ao histórico
+        print(f"🔍 REGISTER_ATTENDANCE: Salvando no Firebase em AttendanceHistory/{student_id}")
         history_ref = db.child(f"AttendanceHistory/{student_id}")
         new_ref = history_ref.push(attendance_record)
         
         if new_ref:
-            print(f"Presença registrada com sucesso! ID do registro: {new_ref.key}")
+            print(f"✅ REGISTER_ATTENDANCE: Presença registrada com sucesso! ID do registro: {new_ref.key}")
+            print(f"🔍 REGISTER_ATTENDANCE: Dados salvos: {attendance_record}")
+            
+            # Verifica se as informações de captura foram salvas
+            if capture_info:
+                print(f"Verificando se capture_info foi salvo para {student_id}...")
+                # Busca o registro recém-criado para verificar
+                saved_record = db.child(f"AttendanceHistory/{student_id}/{new_ref.key}").get()
+                if saved_record and saved_record.get("capture_info"):
+                    print(f"✅ capture_info salvo com sucesso: {saved_record.get('capture_info')}")
+                else:
+                    print(f"❌ capture_info NÃO foi salvo corretamente")
+            
             return True
         else:
             print("Erro: Falha ao criar referência no Firebase")
@@ -1828,66 +2095,90 @@ def reupload_photo_form_corrected(student_id, name):
 @app.route("/recapture/<student_id>", methods=["POST"])
 def recapture(student_id):
     """
-    Captura uma nova imagem da webcam e atualiza os embeddings do aluno
+    Recadastra uma nova imagem (via câmera ou upload) e atualiza os embeddings do aluno
     """
-    video = None  # Inicializa a variável video como None
     try:
-        # Inicializa a câmera
-        video = cv2.VideoCapture(0)
-        if not video.isOpened():
-            print("Erro: Não foi possível abrir a câmera")
-            return jsonify({"success": False, "message": "Erro ao abrir câmera. Verifique se outro aplicativo está usando a webcam."}), 500
+        # Verifica se há um arquivo enviado (upload)
+        uploaded_file = request.files.get('file')
         
-        # Configura a câmera para melhor desempenho
-        video.set(cv2.CAP_PROP_FRAME_WIDTH, 640)
-        video.set(cv2.CAP_PROP_FRAME_HEIGHT, 480)
-        
-        # Pequena espera para a câmera inicializar corretamente
-        import time
-        time.sleep(0.5)
-        
-        # Tenta capturar vários frames para garantir uma boa imagem
-        frames = []
-        max_attempts = 5
-        
-        for i in range(max_attempts):
-            ret, frame = video.read()
-            if ret and frame is not None and not frame.size == 0:
-                frames.append(frame)
-                print(f"Frame {i+1} capturado com sucesso")
-            else:
-                print(f"Tentativa {i+1}: Falha ao capturar frame")
+        if uploaded_file and uploaded_file.filename:
+            # Processa upload de arquivo
+            print(f"Processando upload de arquivo: {uploaded_file.filename}")
             
-            # Pequena pausa entre capturas
-            time.sleep(0.1)
-        
-        # Libera a câmera imediatamente após capturar os frames
-        video.release()
-        video = None
-        
-        if not frames:
-            print("Erro: Nenhum frame capturado após várias tentativas")
-            return jsonify({"success": False, "message": "Não foi possível capturar imagem da webcam após várias tentativas. Verifique sua câmera."}), 500
-        
-        # Usa o último frame capturado com sucesso
-        frame = frames[-1]
-        
-        # Salva a imagem com o nome do ID do aluno
-        filename = f"{student_id}.png"
-        file_path = os.path.join(app.config["UPLOAD_FOLDER"], filename)
-        success = cv2.imwrite(file_path, frame)
-        
-        if not success:
-            print(f"Erro ao salvar imagem em {file_path}")
-            return jsonify({"success": False, "message": "Erro ao salvar a imagem capturada"}), 500
-        
-        print(f"Imagem salva com sucesso em {file_path}")
-        
-        # Lê a imagem salva para confirmar
-        image = cv2.imread(file_path)
-        if image is None:
-            print(f"Erro ao ler a imagem salva de {file_path}")
-            return jsonify({"success": False, "message": "Erro ao processar a imagem após salvar"}), 400
+            # Salva o arquivo temporariamente
+            filename = f"{student_id}.png"
+            file_path = os.path.join(app.config["UPLOAD_FOLDER"], filename)
+            uploaded_file.save(file_path)
+            
+            # Lê a imagem
+            image = cv2.imread(file_path)
+            if image is None:
+                print(f"Erro ao ler a imagem enviada de {file_path}")
+                return jsonify({"success": False, "message": "Erro ao processar a imagem enviada"}), 400
+                
+        else:
+            # Processa captura via câmera (método antigo)
+            print("Processando captura via câmera")
+            video = None
+            try:
+                # Inicializa a câmera
+                video = cv2.VideoCapture(0)
+                if not video.isOpened():
+                    print("Erro: Não foi possível abrir a câmera")
+                    return jsonify({"success": False, "message": "Erro ao abrir câmera. Verifique se outro aplicativo está usando a webcam."}), 500
+                
+                # Configura a câmera para melhor desempenho
+                video.set(cv2.CAP_PROP_FRAME_WIDTH, 640)
+                video.set(cv2.CAP_PROP_FRAME_HEIGHT, 480)
+                
+                # Pequena espera para a câmera inicializar corretamente
+                import time
+                time.sleep(0.5)
+                
+                # Tenta capturar vários frames para garantir uma boa imagem
+                frames = []
+                max_attempts = 5
+                
+                for i in range(max_attempts):
+                    ret, frame = video.read()
+                    if ret and frame is not None and not frame.size == 0:
+                        frames.append(frame)
+                        print(f"Frame {i+1} capturado com sucesso")
+                    else:
+                        print(f"Tentativa {i+1}: Falha ao capturar frame")
+                    
+                    # Pequena pausa entre capturas
+                    time.sleep(0.1)
+                
+                if not frames:
+                    print("Erro: Nenhum frame capturado após várias tentativas")
+                    return jsonify({"success": False, "message": "Não foi possível capturar imagem da webcam após várias tentativas. Verifique sua câmera."}), 500
+                
+                # Usa o último frame capturado com sucesso
+                frame = frames[-1]
+                
+                # Salva a imagem com o nome do ID do aluno
+                filename = f"{student_id}.png"
+                file_path = os.path.join(app.config["UPLOAD_FOLDER"], filename)
+                success = cv2.imwrite(file_path, frame)
+                
+                if not success:
+                    print(f"Erro ao salvar imagem em {file_path}")
+                    return jsonify({"success": False, "message": "Erro ao salvar a imagem capturada"}), 500
+                
+                print(f"Imagem salva com sucesso em {file_path}")
+                
+                # Lê a imagem salva para confirmar
+                image = cv2.imread(file_path)
+                if image is None:
+                    print(f"Erro ao ler a imagem salva de {file_path}")
+                    return jsonify({"success": False, "message": "Erro ao processar a imagem após salvar"}), 400
+                    
+            finally:
+                # Garante que a câmera seja liberada
+                if video is not None:
+                    video.release()
+                    print("Câmera liberada")
 
         # Detecta faces na imagem
         faces = detect_faces(image)
@@ -1960,11 +2251,6 @@ def recapture(student_id):
         import traceback
         print(traceback.format_exc())
         return jsonify({"success": False, "message": f"Erro ao recadastrar foto: {e}"}), 500
-    finally:
-        # Garante que a câmera seja liberada mesmo se ocorrer um erro
-        if video is not None:
-            video.release()
-            print("Câmera liberada com sucesso")
 
 @app.route("/list_cloud_files")
 def list_cloud_files():
@@ -2443,6 +2729,7 @@ def release_camera():
     """Endpoint para liberar os recursos da câmera quando o usuário sair da página"""
     try:
         global user_detection_times, user_modal_triggered, face_cache, recognized_events, attendance_registered
+        global user_detection_state, user_last_detection_time  # NOVO: limpar variáveis de estado
         
         # Obtém o tipo de câmera atual para referência no log
         current_camera = camera_manager.current_camera_type or "nenhuma"
@@ -2453,6 +2740,8 @@ def release_camera():
         user_modal_triggered = {}
         face_cache = {}
         recognized_events = []
+        user_detection_state = {}  # NOVO: limpar estado de detecção
+        user_last_detection_time = {}  # NOVO: limpar tempos de detecção
         
         # Verifica se deve limpar o registro de presença
         # Por padrão, limpa ao chamar explicitamente (como no botão "Atualizar Câmera")
@@ -2474,12 +2763,41 @@ def release_camera():
         
         # Libera os recursos da câmera com timeout para evitar travamentos
         import threading
+        import time
         
         def release_with_timeout():
             try:
-                # Configura um timeout para a liberação de recursos para evitar que fique preso
-                result = camera_manager.release()
-                print(f"Liberação de recursos da câmera: {'sucesso' if result else 'falha'}")
+                # Força liberação imediata de todas as câmeras
+                print("Iniciando liberação forçada de recursos...")
+                
+                # Libera câmera local
+                if camera_manager.local_camera is not None:
+                    try:
+                        camera_manager.local_camera.release()
+                        print("Câmera local liberada")
+                    except Exception as e:
+                        print(f"Erro ao liberar câmera local: {e}")
+                    finally:
+                        camera_manager.local_camera = None
+                
+                # Libera câmera IP
+                if camera_manager.ip_camera is not None:
+                    try:
+                        camera_manager.ip_camera.release()
+                        print("Câmera IP liberada")
+                    except Exception as e:
+                        print(f"Erro ao liberar câmera IP: {e}")
+                    finally:
+                        camera_manager.ip_camera = None
+                
+                # Limpa todas as referências
+                camera_manager.current_camera = None
+                camera_manager.current_camera_type = None
+                camera_manager.consecutive_errors = 0
+                
+                print("Todos os recursos de câmera foram liberados com sucesso")
+                return True
+                
             except Exception as e:
                 print(f"Erro durante liberação com timeout: {e}")
                 # Força limpeza de referências mesmo em caso de erro
@@ -2487,12 +2805,13 @@ def release_camera():
                 camera_manager.ip_camera = None
                 camera_manager.current_camera = None
                 camera_manager.current_camera_type = None
+                return False
         
-        # Define timeout para 3 segundos
+        # Define timeout para 2 segundos (reduzido para ser mais agressivo)
         release_thread = threading.Thread(target=release_with_timeout)
         release_thread.daemon = True
         release_thread.start()
-        release_thread.join(timeout=3)
+        release_thread.join(timeout=2)
         
         # Se o thread ainda estiver ativo após o timeout, forçamos limpeza das referências
         if release_thread.is_alive():
@@ -2501,6 +2820,7 @@ def release_camera():
             camera_manager.ip_camera = None
             camera_manager.current_camera = None
             camera_manager.current_camera_type = None
+            camera_manager.consecutive_errors = 0
         
         return jsonify({"success": True, "message": f"Recursos da câmera ({current_camera}) liberados com sucesso"})
     except Exception as e:
@@ -2517,32 +2837,88 @@ def release_camera():
 
 @app.before_request
 def check_camera_routes():
-    """Verifica se a requisição é para uma rota de câmera e inicializa se necessário"""
-    # Lista de rotas que usam a câmera
-    camera_routes = ['/real_time', '/video_feed_real_time']
+    """Verifica se a requisição é para uma rota de câmera e libera recursos quando necessário"""
+    # Lista de rotas que usam a câmera (incluindo rotas auxiliares do real_time)
+    camera_routes = ['/real_time', '/video_feed_real_time', '/video_feed', '/capture', '/recognize']
+    camera_auxiliary_routes = ['/get_recognitions', '/set_zoom_level', '/set_preprocess_with_zoom', '/set_thresholds_real_time', '/switch_camera', '/release_camera']
     
-    # Se estiver saindo de uma rota de câmera para uma não relacionada à câmera
-    if request.path not in camera_routes and request.referrer:
-        # Verifica se a página anterior era uma das rotas de câmera
-        for route in camera_routes:
-            if route in request.referrer and request.path != '/switch_camera' and request.path != '/release_camera':
-                # Não vamos liberar a câmera aqui para evitar liberação prematura
-                # A liberação principal será feita pelo endpoint /release_camera
-                print(f"Navegando de {request.referrer} para {request.path}")
-                break
+    # Lista de rotas que NÃO precisam de câmera (rotas completamente diferentes)
+    no_camera_routes = [
+        '/', '/add_info', '/attendance', '/success', '/teacher_login', 
+        '/select_class', '/upload', '/uploads/', '/list_cloud_files',
+        '/migrate_cloud_files', '/check_image/', '/storage_diagnostics',
+        '/api/cloud_files', '/api/download_file/', '/api/test_cloud_file/',
+        '/get_student_classes/', '/debug_attendance/', '/add_manual_attendance/',
+        '/disregard_attendance/', '/get_student_punch_clock/', '/tests/sessions'
+    ]
+    
+    # Rotas de captura contínua que DEVEM manter a câmera ativa
+    continuous_capture_routes = [
+        '/tests/capture/', '/tests/sessions/', '/tests/release_camera'
+    ]
+    
+    # Verifica se é uma rota de captura contínua - NÃO libera a câmera
+    if any(route in request.path for route in continuous_capture_routes):
+        print(f"Rota de captura contínua detectada: {request.path} - Mantendo câmera ativa")
+        return
+    
+    # Se estiver acessando uma rota que NÃO precisa de câmera, libera recursos
+    # Mas NÃO libera para rotas auxiliares do real_time (como /get_recognitions)
+    if (request.path not in camera_routes and 
+        not any(route in request.path for route in camera_routes) and
+        not any(route in request.path for route in camera_auxiliary_routes)):
+        
+        if any(route in request.path for route in no_camera_routes) or request.path.startswith('/static/'):
+            # Força liberação de recursos da câmera
+            if camera_manager.current_camera is not None:
+                print(f"Liberando câmera para rota não relacionada: {request.path}")
+                try:
+                    # Liberação mais agressiva
+                    if camera_manager.local_camera is not None:
+                        try:
+                            camera_manager.local_camera.release()
+                        except:
+                            pass
+                        camera_manager.local_camera = None
+                    
+                    if camera_manager.ip_camera is not None:
+                        try:
+                            camera_manager.ip_camera.release()
+                        except:
+                            pass
+                        camera_manager.ip_camera = None
+                    
+                    camera_manager.current_camera = None
+                    camera_manager.current_camera_type = None
+                    camera_manager.consecutive_errors = 0
+                    
+                    # Limpa variáveis globais de reconhecimento
+                    global user_detection_times, user_modal_triggered, face_cache, recognized_events, attendance_registered
+                    global user_detection_state, user_last_detection_time
+                    user_detection_times = {}
+                    user_modal_triggered = {}
+                    face_cache = {}
+                    recognized_events = []
+                    user_detection_state = {}
+                    user_last_detection_time = {}
+                    attendance_registered = set()
+                    
+                    print(f"Câmera liberada para rota: {request.path}")
+                except Exception as e:
+                    print(f"Erro ao liberar câmera para rota {request.path}: {e}")
     
     # Se estiver entrando em uma rota de câmera, verifica se o gerenciador está em um estado válido
     if request.path in camera_routes:
-        # Verifica se o gerenciador de câmera está em um estado válido
-        if camera_manager.current_camera is None or camera_manager.current_camera_type is None:
-            print("Gerenciador de câmera em estado inválido. Reinicializando...")
-            # Garante que todas as possíveis câmeras sejam liberadas
-            camera_manager.release()
-            # Reinicializa com a câmera local
-            camera_manager.initialize_local_camera()
-            camera_manager.current_camera = camera_manager.local_camera
-            camera_manager.current_camera_type = "local"
-            camera_manager.consecutive_errors = 0
+        # NÃO inicializa automaticamente a câmera
+        # A câmera será inicializada apenas quando explicitamente solicitada
+        print(f"Acessando rota de câmera: {request.path}")
+        print(f"Estado atual da câmera: {camera_manager.current_camera_type}")
+        
+        # Apenas verifica se há algum problema, mas não inicializa
+        if camera_manager.current_camera is None and camera_manager.current_camera_type is None:
+            print("Câmera não inicializada - será inicializada quando necessário")
+        else:
+            print("Câmera já está ativa")
 
 @app.route('/set_zoom_level', methods=['POST']) # Rota RENOMEADA
 def set_zoom_level_route(): # Função RENOMEADA
@@ -2631,6 +3007,189 @@ def is_same_face(face1, face2, threshold=30):
     
     return distance < threshold and size_diff < 0.3
 
+def upload_image_to_firebase_temp(image_path, user_name, timestamp_str):
+    """
+    Envia uma imagem para o Firebase Storage temporariamente para visualização
+    
+    Args:
+        image_path: Caminho local da imagem
+        user_name: Nome do usuário
+        timestamp_str: Timestamp da captura
+    
+    Returns:
+        str: URL temporária da imagem no Firebase ou None
+    """
+    try:
+        import datetime
+        import uuid
+        
+        print(f"Enviando imagem para Firebase: {image_path}")
+        print(f"Arquivo existe: {os.path.exists(image_path)}")
+        
+        # Gera um nome único para o arquivo temporário
+        temp_uuid = str(uuid.uuid4())
+        temp_filename = f"temp_{user_name}_{temp_uuid}.png"
+        
+        print(f"Nome do arquivo temporário: {temp_filename}")
+        
+        # Envia para o Firebase Storage
+        blob = bucket.blob(f"temp_captures/{temp_filename}")
+        blob.upload_from_filename(image_path)
+        
+        print(f"Arquivo enviado para Firebase Storage")
+        
+        # Gera URL assinada válida por 1 hora
+        url = get_signed_url(f"temp_captures/{temp_filename}", expiration_minutes=60)
+        
+        print(f"URL assinada gerada: {url}")
+        print(f"Imagem temporária enviada para Firebase: {temp_filename}")
+        return url
+        
+    except Exception as e:
+        print(f"Erro ao enviar imagem temporária para Firebase: {e}")
+        return None
+
+def find_matching_capture_image(user_name, timestamp_str):
+    """
+    Busca uma imagem de captura correspondente ao usuário e horário
+    
+    Args:
+        user_name: Nome do usuário
+        timestamp_str: String do timestamp no formato "DD/MM/YYYY HH:MM:SS"
+    
+    Returns:
+        dict: Informações da imagem encontrada ou None
+    """
+    try:
+        import datetime
+        import os
+        import glob
+        
+        # Converte timestamp para formato de busca
+        try:
+            # Tenta diferentes formatos de timestamp
+            if '/' in timestamp_str:
+                # Formato DD/MM/YYYY HH:MM:SS
+                dt = datetime.datetime.strptime(timestamp_str, "%d/%m/%Y %H:%M:%S")
+            else:
+                # Formato YYYY-MM-DD HH:MM:SS
+                dt = datetime.datetime.strptime(timestamp_str, "%Y-%m-%d %H:%M:%S")
+        except Exception as e:
+            return None
+        
+        # Extrai hora, minuto e segundo
+        time_str = dt.strftime("%H-%M-%S")
+        date_str = dt.strftime("%Y-%m-%d")
+        
+        # Cria lista de horários com tolerância de ±1 segundo
+        time_variations = []
+        base_seconds = dt.second
+        
+        # Adiciona variações de tempo (±1 segundo)
+        for offset in [-1, 0, 1]:
+            adjusted_seconds = base_seconds + offset
+            if 0 <= adjusted_seconds <= 59:
+                adjusted_dt = dt.replace(second=adjusted_seconds)
+                time_variations.append(adjusted_dt.strftime("%H-%M-%S"))
+        
+        # Busca na pasta do dia
+        daily_dir = os.path.join(CAPTURES_BASE_DIR, date_str)
+        if not os.path.exists(daily_dir):
+            return None
+        
+        # Busca por arquivos que começam com o nome do usuário e contêm qualquer uma das variações de horário
+        matching_files = []
+        for time_variation in time_variations:
+            pattern = f"{user_name}_{time_variation}_*.png"
+            search_path = os.path.join(daily_dir, pattern)
+            files_found = glob.glob(search_path)
+            if files_found:
+                matching_files.extend(files_found)
+        
+        if matching_files:
+            # Pega o primeiro arquivo encontrado
+            image_path = matching_files[0]
+            filename = os.path.basename(image_path)
+            
+            # Retorna informações da imagem local (sem upload automático)
+            return {
+                'filename': filename,
+                'file_path': image_path,
+                'capture_url': f'/capture_images/{date_str}/{filename}',
+                'user_name': user_name,
+                'timestamp': timestamp_str,
+                'date_folder': date_str,
+                'is_temp': False,
+                'needs_upload': True  # Flag para indicar que precisa fazer upload quando necessário
+            }
+        else:
+            return None
+            
+    except Exception as e:
+        print(f"Erro ao buscar imagem correspondente: {e}")
+        return None
+
+def save_monitoring_capture(frame, user_name, timestamp=None):
+    """
+    Salva uma captura do monitoramento em tempo real
+    
+    Args:
+        frame: Frame da câmera (numpy array)
+        user_name: Nome do usuário reconhecido
+        timestamp: Timestamp da captura (opcional)
+    
+    Returns:
+        dict: Informações sobre a captura salva
+    """
+    try:
+        import uuid
+        import datetime
+        
+        if timestamp is None:
+            timestamp = datetime.datetime.now()
+        
+        # Cria estrutura de pastas por data
+        date_str = timestamp.strftime("%Y-%m-%d")
+        time_str = timestamp.strftime("%H-%M-%S")
+        
+        # Pasta do dia
+        daily_dir = os.path.join(CAPTURES_BASE_DIR, date_str)
+        os.makedirs(daily_dir, exist_ok=True)
+        
+        # Gera nome único para o arquivo
+        capture_uuid = str(uuid.uuid4())
+        filename = f"{user_name}_{time_str}_{capture_uuid}.png"
+        
+        # Caminho completo do arquivo
+        file_path = os.path.join(daily_dir, filename)
+        relative_path = os.path.relpath(file_path, os.getcwd()).replace("\\", "/")
+        
+        # Salva a imagem
+        success = cv2.imwrite(file_path, frame)
+        if not success:
+            raise Exception(f"Falha ao salvar imagem: {file_path}")
+        
+        # Retorna informações da captura
+        capture_info = {
+            'uuid': capture_uuid,
+            'user_name': user_name,
+            'filename': filename,
+            'file_path': file_path,
+            'relative_path': relative_path,
+            'timestamp': timestamp.strftime('%Y-%m-%d %H:%M:%S'),
+            'date_folder': date_str,
+            'width': frame.shape[1],
+            'height': frame.shape[0],
+            'capture_url': f'/capture_images/{date_str}/{filename}'
+        }
+        
+        print(f"Captura salva para {user_name}: {relative_path}")
+        return capture_info
+        
+    except Exception as e:
+        print(f"Erro ao salvar captura do monitoramento: {e}")
+        return None
+
 # NOVO: Endpoint para ativar/desativar pré-processamento com zoom
 @app.route('/set_preprocess_with_zoom', methods=['POST'])
 def set_preprocess_with_zoom():
@@ -2645,6 +3204,485 @@ def set_preprocess_with_zoom():
     except Exception as e:
         print(f"Erro ao definir flag de pré-processamento: {e}")
         return jsonify({"success": False, "message": str(e)}), 500
+
+# NOVO: Endpoint para servir imagens das capturas do monitoramento
+@app.route('/monitoring_images/<path:filename>')
+def monitoring_serve_image(filename):
+    """Serve imagens das capturas do monitoramento em tempo real"""
+    try:
+        # Busca a imagem em todos os subdiretórios de data/capturas
+        base_path = os.path.join(os.getcwd(), CAPTURES_BASE_DIR)
+        image_path = None
+        
+        # Lista todos os subdiretórios (datas)
+        if os.path.exists(base_path):
+            for date_dir in os.listdir(base_path):
+                date_path = os.path.join(base_path, date_dir)
+                if os.path.isdir(date_path):
+                    temp_path = os.path.join(date_path, filename)
+                    if os.path.exists(temp_path):
+                        image_path = temp_path
+                        break
+        
+        if not image_path:
+            return "Imagem não encontrada", 404
+        
+        # Retorna a imagem diretamente
+        return send_file(image_path, mimetype='image/png')
+            
+    except Exception as e:
+        print(f"Erro ao servir imagem do monitoramento: {e}")
+        return jsonify({
+            "success": False,
+            "message": f"Erro ao carregar imagem: {e}"
+        }), 500
+
+@app.route('/capture_images/<path:filename>')
+def capture_serve_image(filename):
+    """
+    Serve imagens de captura com cache headers para melhor performance
+    """
+    try:
+        # Busca a imagem em todos os subdiretórios de data/capturas
+        base_path = os.path.join(os.getcwd(), CAPTURES_BASE_DIR)
+        image_path = None
+        
+        # Lista todos os subdiretórios (datas)
+        if os.path.exists(base_path):
+            for date_dir in os.listdir(base_path):
+                date_path = os.path.join(base_path, date_dir)
+                if os.path.isdir(date_path):
+                    temp_path = os.path.join(date_path, filename)
+                    if os.path.exists(temp_path):
+                        image_path = temp_path
+                        break
+        
+        if not image_path:
+            return "Imagem não encontrada", 404
+        
+        # Retorna a imagem com headers de cache
+        response = send_file(image_path, mimetype='image/png')
+        response.headers['Cache-Control'] = 'public, max-age=3600'  # Cache por 1 hora
+        return response
+        
+    except Exception as e:
+        print(f"Erro ao servir imagem de captura: {e}")
+        return "Erro ao carregar imagem", 500
+
+@app.route('/audit_attendance/<student_id>/<record_id>', methods=['PUT'])
+def audit_attendance(student_id, record_id):
+    """
+    Atualiza auditoria de um registro de presença
+    """
+    try:
+        data = request.get_json()
+        audit_result = data.get('audit_result')  # tp, fp, tn, fn
+        audit_notes = data.get('audit_notes', '')
+        
+        if not audit_result:
+            return jsonify({
+                "success": False,
+                "message": "Resultado da auditoria é obrigatório"
+            }), 400
+        
+        print(f"🔍 AUDITORIA: Iniciando auditoria para estudante {student_id}, registro {record_id}")
+        print(f"🔍 AUDITORIA: Resultado: {audit_result}, Notas: {audit_notes}")
+        
+        # Atualiza o registro no Firebase
+        db = firebase_admin.db.reference()
+        record_ref = db.child(f"AttendanceHistory/{student_id}/{record_id}")
+        
+        # Verifica se o registro existe
+        record_data = record_ref.get()
+        print(f"🔍 AUDITORIA: Registro encontrado no Firebase: {record_data is not None}")
+        if not record_data:
+            print(f"❌ AUDITORIA: Registro não encontrado no Firebase")
+            return jsonify({
+                "success": False,
+                "message": "Registro não encontrado"
+            }), 404
+        
+        # Dados de auditoria
+        audit_data = {
+            "audit_status": "audited",
+            "audit_result": audit_result,
+            "audit_notes": audit_notes,
+            "audit_timestamp": datetime.datetime.now().strftime("%Y-%m-%d %H:%M:%S"),
+            "audit_by": "admin"  # Pode ser melhorado com autenticação
+        }
+        
+        print(f"🔍 AUDITORIA: Dados de auditoria a serem salvos: {audit_data}")
+        
+        # Atualiza o registro
+        record_ref.update(audit_data)
+        print(f"✅ AUDITORIA: Registro atualizado no Firebase")
+        
+        # Verifica se foi salvo corretamente
+        updated_record = record_ref.get()
+        print(f"🔍 AUDITORIA: Verificação pós-atualização: {updated_record.get('audit_status')} - {updated_record.get('audit_result')}")
+        
+        return jsonify({
+            "success": True,
+            "message": "Auditoria atualizada com sucesso",
+            "audit_data": audit_data
+        })
+        
+    except Exception as e:
+        print(f"Erro ao atualizar auditoria: {e}")
+        import traceback
+        print(traceback.format_exc())
+        return jsonify({
+            "success": False,
+            "message": f"Erro ao atualizar auditoria: {e}"
+        }), 500
+
+@app.route('/attendance_stats/<student_id>')
+def get_attendance_stats(student_id):
+    """
+    Retorna estatísticas de presença para um estudante
+    """
+    try:
+        # Busca todos os registros do estudante
+        db = firebase_admin.db.reference()
+        records = db.child(f"AttendanceHistory/{student_id}").get()
+        
+        if not records:
+            return jsonify({
+                "success": True,
+                "stats": {
+                    "total_records": 0,
+                    "audited_records": 0,
+                    "pending_records": 0,
+                    "tp": 0, "fp": 0, "tn": 0, "fn": 0,
+                    "accuracy": 0, "precision": 0, "recall": 0, "f1_score": 0
+                }
+            })
+        
+        # Filtra apenas registros não manuais e não desconsiderados
+        valid_records = []
+        
+        # Verifica se records é um dicionário ou lista
+        if isinstance(records, dict):
+            for record_id, record in records.items():
+                if (record and 
+                    record.get("source", "").lower() != "manual" and 
+                    not record.get("is_disregarded", False)):
+                    # Verifica se tem imagem (capture_info ou pode encontrar)
+                    has_image = record.get("capture_info") is not None
+                    if not has_image:
+                        # Tenta encontrar imagem correspondente
+                        student_name = record.get("student_name", "")
+                        timestamp = record.get("timestamp", "")
+                        if student_name and timestamp:
+                            matching_image = find_matching_capture_image(student_name, timestamp)
+                            has_image = matching_image is not None
+                    
+                    if has_image:
+                        valid_records.append(record)
+        elif isinstance(records, list):
+            for record in records:
+                if (record and 
+                    record.get("source", "").lower() != "manual" and 
+                    not record.get("is_disregarded", False)):
+                    # Verifica se tem imagem (capture_info ou pode encontrar)
+                    has_image = record.get("capture_info") is not None
+                    if not has_image:
+                        # Tenta encontrar imagem correspondente
+                        student_name = record.get("student_name", "")
+                        timestamp = record.get("timestamp", "")
+                        if student_name and timestamp:
+                            matching_image = find_matching_capture_image(student_name, timestamp)
+                            has_image = matching_image is not None
+                    
+                    if has_image:
+                        valid_records.append(record)
+        
+        total_records = len(valid_records)
+        audited_records = [r for r in valid_records if r.get("audit_status") == "audited"]
+        pending_records = total_records - len(audited_records)
+        
+        # Conta resultados de auditoria
+        tp = fp = tn = fn = 0
+        for record in audited_records:
+            audit_result = record.get("audit_result")
+            if audit_result == "tp":
+                tp += 1
+            elif audit_result == "fp":
+                fp += 1
+            elif audit_result == "tn":
+                tn += 1
+            elif audit_result == "fn":
+                fn += 1
+        
+        # Calcula métricas
+        total_audited = tp + fp + tn + fn
+        if total_audited > 0:
+            accuracy = (tp + tn) / total_audited
+            precision = tp / (tp + fp) if (tp + fp) > 0 else 0
+            recall = tp / (tp + fn) if (tp + fn) > 0 else 0
+            f1_score = 2 * (precision * recall) / (precision + recall) if (precision + recall) > 0 else 0
+        else:
+            accuracy = precision = recall = f1_score = 0
+        
+        return jsonify({
+            "success": True,
+            "stats": {
+                "total_records": total_records,
+                "audited_records": len(audited_records),
+                "pending_records": pending_records,
+                "tp": tp, "fp": fp, "tn": tn, "fn": fn,
+                "accuracy": accuracy,
+                "precision": precision,
+                "recall": recall,
+                "f1_score": f1_score
+            }
+        })
+        
+    except Exception as e:
+        print(f"Erro ao calcular estatísticas: {e}")
+        return jsonify({
+            "success": False,
+            "message": f"Erro ao calcular estatísticas: {e}"
+        }), 500
+
+@app.route('/global_attendance_stats')
+def get_global_attendance_stats():
+    """
+    Retorna estatísticas globais de presença do sistema
+    """
+    try:
+        # Busca todos os registros de todos os estudantes
+        db = firebase_admin.db.reference()
+        all_records = db.child("AttendanceHistory").get()
+        
+        print(f"Tipo de all_records: {type(all_records)}")
+        print(f"Conteúdo de all_records: {all_records}")
+        
+        if not all_records:
+            return jsonify({
+                "success": True,
+                "stats": {
+                    "total_records": 0,
+                    "audited_records": 0,
+                    "pending_records": 0,
+                    "tp": 0, "fp": 0, "tn": 0, "fn": 0,
+                    "accuracy": 0, "precision": 0, "recall": 0, "f1_score": 0,
+                    "success_rate": 0
+                }
+            })
+        
+        # Filtra apenas registros não manuais e não desconsiderados
+        valid_records = []
+        
+        # Verifica se all_records é um dicionário ou lista
+        if isinstance(all_records, dict):
+            for student_id, student_records in all_records.items():
+                if student_records:
+                    if isinstance(student_records, dict):
+                        for record_id, record in student_records.items():
+                            if (record and 
+                                record.get("source", "").lower() != "manual" and 
+                                not record.get("is_disregarded", False)):
+                                # Verifica se tem imagem (capture_info ou pode encontrar)
+                                has_image = record.get("capture_info") is not None
+                                if not has_image:
+                                    # Tenta encontrar imagem correspondente
+                                    student_name = record.get("student_name", "")
+                                    timestamp = record.get("timestamp", "")
+                                    if student_name and timestamp:
+                                        matching_image = find_matching_capture_image(student_name, timestamp)
+                                        has_image = matching_image is not None
+                                
+                                if has_image:
+                                    valid_records.append(record)
+                    elif isinstance(student_records, list):
+                        for record in student_records:
+                            if (record and 
+                                record.get("source", "").lower() != "manual" and 
+                                not record.get("is_disregarded", False)):
+                                # Verifica se tem imagem (capture_info ou pode encontrar)
+                                has_image = record.get("capture_info") is not None
+                                if not has_image:
+                                    # Tenta encontrar imagem correspondente
+                                    student_name = record.get("student_name", "")
+                                    timestamp = record.get("timestamp", "")
+                                    if student_name and timestamp:
+                                        matching_image = find_matching_capture_image(student_name, timestamp)
+                                        has_image = matching_image is not None
+                                
+                                if has_image:
+                                    valid_records.append(record)
+        elif isinstance(all_records, list):
+            # Processa lista de dicionários (estrutura do Firebase)
+            for student_data in all_records:
+                if student_data and isinstance(student_data, dict):
+                    # Cada student_data é um dicionário com registros de um estudante
+                    for record_id, record in student_data.items():
+                        if (record and isinstance(record, dict) and
+                            record.get("source", "").lower() != "manual" and 
+                            not record.get("is_disregarded", False)):
+                            # Verifica se tem imagem (capture_info ou pode encontrar)
+                            has_image = record.get("capture_info") is not None
+                            if not has_image:
+                                # Tenta encontrar imagem correspondente
+                                student_name = record.get("student_name", "")
+                                timestamp = record.get("timestamp", "")
+                                if student_name and timestamp:
+                                    matching_image = find_matching_capture_image(student_name, timestamp)
+                                    has_image = matching_image is not None
+                            
+                            if has_image:
+                                valid_records.append(record)
+        
+        total_records = len(valid_records)
+        audited_records = [r for r in valid_records if r.get("audit_status") == "audited"]
+        pending_records = total_records - len(audited_records)
+        
+        print(f"📊 ESTATÍSTICAS: Total de registros válidos (com fotos): {total_records}")
+        print(f"📊 ESTATÍSTICAS: Registros auditados: {len(audited_records)}")
+        print(f"📊 ESTATÍSTICAS: Registros pendentes: {pending_records}")
+        
+        # Debug: mostra alguns registros válidos
+        if valid_records:
+            print(f"📊 ESTATÍSTICAS: Exemplo de registros válidos: {len(valid_records)} registros encontrados")
+        else:
+            print("📊 ESTATÍSTICAS: Nenhum registro válido encontrado (com fotos)")
+        
+        # Conta resultados de auditoria
+        tp = fp = tn = fn = 0
+        for record in audited_records:
+            audit_result = record.get("audit_result")
+            if audit_result == "tp":
+                tp += 1
+            elif audit_result == "fp":
+                fp += 1
+            elif audit_result == "tn":
+                tn += 1
+            elif audit_result == "fn":
+                fn += 1
+        
+        print(f"📊 ESTATÍSTICAS: Resultados de auditoria - TP: {tp}, FP: {fp}, TN: {tn}, FN: {fn}")
+        
+        # Calcula métricas
+        total_audited = tp + fp + tn + fn
+        if total_audited > 0:
+            accuracy = (tp + tn) / total_audited
+            precision = tp / (tp + fp) if (tp + fp) > 0 else 0
+            recall = tp / (tp + fn) if (tp + fn) > 0 else 0
+            f1_score = 2 * (precision * recall) / (precision + recall) if (precision + recall) > 0 else 0
+        else:
+            accuracy = precision = recall = f1_score = 0
+        
+        print(f"📊 ESTATÍSTICAS: Métricas calculadas - Acurácia: {accuracy:.3f}, Precisão: {precision:.3f}, Recall: {recall:.3f}, F1: {f1_score:.3f}")
+        
+        # Taxa de sucesso (baseada em registros não auditados - assume que são sucessos)
+        success_rate = (total_records - pending_records) / total_records if total_records > 0 else 0
+        
+        return jsonify({
+            "success": True,
+            "stats": {
+                "total_records": total_records,
+                "audited_records": len(audited_records),
+                "pending_records": pending_records,
+                "tp": tp, "fp": fp, "tn": tn, "fn": fn,
+                "accuracy": accuracy,
+                "precision": precision,
+                "recall": recall,
+                "f1_score": f1_score,
+                "success_rate": success_rate
+            }
+        })
+        
+    except Exception as e:
+        print(f"Erro ao calcular estatísticas globais: {e}")
+        return jsonify({
+            "success": False,
+            "message": f"Erro ao calcular estatísticas globais: {e}"
+        }), 500
+
+@app.route('/upload_image_on_demand', methods=['POST'])
+def upload_image_on_demand():
+    """
+    Faz upload de uma imagem para Firebase Storage sob demanda
+    """
+    try:
+        data = request.get_json()
+        user_name = data.get('user_name')
+        timestamp_str = data.get('timestamp')
+        
+        print(f"Upload sob demanda - user_name: {user_name}, timestamp: {timestamp_str}")
+        
+        if not user_name or not timestamp_str:
+            return jsonify({
+                "success": False,
+                "message": "Nome do usuário e timestamp são obrigatórios"
+            }), 400
+        
+        # Busca a imagem local
+        matching_image = find_matching_capture_image(user_name, timestamp_str)
+        
+        if not matching_image:
+            return jsonify({
+                "success": False,
+                "message": "Imagem não encontrada"
+            }), 404
+        
+        # Faz upload para Firebase
+        temp_url = upload_image_to_firebase_temp(
+            matching_image['file_path'], 
+            user_name, 
+            timestamp_str
+        )
+        
+        if temp_url:
+            return jsonify({
+                "success": True,
+                "temp_url": temp_url,
+                "message": "Imagem enviada para Firebase com sucesso"
+            })
+        else:
+            return jsonify({
+                "success": False,
+                "message": "Erro ao fazer upload da imagem"
+            }), 500
+            
+    except Exception as e:
+        print(f"Erro ao fazer upload sob demanda: {e}")
+        return jsonify({
+            "success": False,
+            "message": f"Erro ao fazer upload: {e}"
+        }), 500
+
+@app.route('/cleanup_temp_images', methods=['POST'])
+def cleanup_temp_images():
+    """
+    Remove imagens temporárias do Firebase Storage
+    """
+    try:
+        # Lista todos os arquivos na pasta temp_captures
+        blobs = bucket.list_blobs(prefix="temp_captures/")
+        
+        deleted_count = 0
+        for blob in blobs:
+            try:
+                blob.delete()
+                deleted_count += 1
+                print(f"Imagem temporária removida: {blob.name}")
+            except Exception as e:
+                print(f"Erro ao remover {blob.name}: {e}")
+        
+        return jsonify({
+            "success": True,
+            "message": f"{deleted_count} imagens temporárias removidas",
+            "deleted_count": deleted_count
+        })
+        
+    except Exception as e:
+        print(f"Erro ao limpar imagens temporárias: {e}")
+        return jsonify({
+            "success": False,
+            "message": f"Erro ao limpar imagens temporárias: {e}"
+        }), 500
 
 # NOVO: Endpoint para alterar thresholds via frontend
 @app.route('/set_thresholds_real_time', methods=['POST'])
@@ -3000,6 +4038,41 @@ def tests_new_session():
     
     return render_template('tests/new_session.html')
 
+@app.route('/tests/sessions/<session_id>/api', methods=['GET'])
+def tests_session_api(session_id):
+    """API para buscar dados da sessão"""
+    if not test_module_enabled:
+        return jsonify({"success": False, "message": "Módulo de testes desabilitado"}), 403
+    
+    try:
+        # Busca dados da sessão
+        session_data = db.child(f"TestsModule/sessions/{session_id}").get()
+        if not session_data:
+            return jsonify({"success": False, "message": "Sessão não encontrada"}), 404
+        
+        # Busca tentativas da sessão para contar
+        attempts_data = db.child(f"TestsModule/attempts").get()
+        current_captures = 0
+        
+        if attempts_data:
+            if isinstance(attempts_data, dict):
+                for attempt_id, attempt in attempts_data.items():
+                    if attempt and attempt.get('session_id') == session_id:
+                        current_captures += 1
+        
+        # Atualiza contador na sessão
+        session_data['current_captures'] = current_captures
+        
+        return jsonify({
+            "success": True,
+            "session": session_data,
+            "current_captures": current_captures
+        })
+        
+    except Exception as e:
+        print(f"Erro ao buscar dados da sessão: {e}")
+        return jsonify({"success": False, "message": str(e)}), 500
+
 @app.route('/tests/sessions/<session_id>')
 def tests_session_detail(session_id):
     """Detalhes de uma sessão de teste"""
@@ -3262,30 +4335,70 @@ def tests_release_camera():
 
 @app.route('/tests/camera_feed')
 def tests_camera_feed():
-    """Feed da câmera para pré-visualização com tolerância a erros"""
+    """Feed da câmera para pré-visualização com suporte a zoom e pré-processamento"""
     if not test_module_enabled:
         return jsonify({"success": False, "message": "Módulo de testes desabilitado"}), 403
     
     try:
-        # Captura frame da câmera atual
-        frame = camera_manager.read_frame()
-        if frame is None:
-            # Se não conseguiu capturar frame, tenta reconectar
-            print("Frame nulo, tentando reconectar câmera...")
+        # Verifica se há uma câmera ativa
+        if not camera_manager.current_camera:
+            print("Nenhuma câmera ativa, tentando inicializar câmera local...")
             try:
-                if camera_manager.current_camera_type == 'ip':
-                    camera_manager.reconnect_ip_camera()
-                else:
-                    camera_manager.initialize_local_camera()
+                success = camera_manager.initialize_local_camera()
+                if not success:
+                    print("Falha ao inicializar câmera local")
+                    return jsonify({"success": False, "message": "Câmera não disponível"}), 500
                     camera_manager.current_camera = camera_manager.local_camera
+                camera_manager.current_camera_type = 'local'
+            except Exception as init_error:
+                print(f"Erro ao inicializar câmera local: {init_error}")
+                return jsonify({"success": False, "message": "Câmera não disponível"}), 500
                 
-                # Tenta capturar novamente
+        # Captura frame da câmera atual
                 frame = camera_manager.read_frame()
                 if frame is None:
-                    return jsonify({"success": False, "message": "Câmera indisponível após reconexão"}), 500
-            except Exception as reconnect_error:
-                print(f"Erro na reconexão: {reconnect_error}")
-                return jsonify({"success": False, "message": f"Câmera indisponível: {reconnect_error}"}), 500
+                    print("Frame nulo, câmera pode estar indisponível")
+            # Retorna uma imagem de erro em vez de JSON
+            error_img = np.zeros((480, 640, 3), dtype=np.uint8)
+            cv2.putText(error_img, "Camera Unavailable", (50, 240), cv2.FONT_HERSHEY_SIMPLEX, 2, (0, 0, 255), 3)
+            ret, buffer = cv2.imencode('.jpg', error_img)
+            if ret:
+                response = make_response(buffer.tobytes())
+                response.headers['Content-Type'] = 'image/jpeg'
+                response.headers['Cache-Control'] = 'no-cache, no-store, must-revalidate'
+                response.headers['Pragma'] = 'no-cache'
+                response.headers['Expires'] = '0'
+                return response
+            else:
+                return jsonify({"success": False, "message": "Câmera indisponível"}), 500
+        
+        # Aplica zoom se especificado nos parâmetros da query
+        zoom_factor = request.args.get('zoom', 1.0, type=float)
+        if zoom_factor > 1.0:
+            try:
+                h, w = frame.shape[:2]
+                if h > 0 and w > 0:
+                    center_x, center_y = w // 2, h // 2
+                    crop_w = int(w / zoom_factor)
+                    crop_h = int(h / zoom_factor)
+                    x_start = max(0, center_x - crop_w // 2)
+                    y_start = max(0, center_y - crop_h // 2)
+                    x_end = min(w, x_start + crop_w)
+                    y_end = min(h, y_start + crop_h)
+                    
+                    cropped_frame = frame[y_start:y_end, x_start:x_end]
+                    if cropped_frame.size > 0:
+                        frame = cv2.resize(cropped_frame, (w, h), interpolation=cv2.INTER_LINEAR)
+            except Exception as e_zoom:
+                print(f"Erro ao aplicar zoom na pré-visualização: {e_zoom}")
+        
+        # Aplica pré-processamento se especificado nos parâmetros da query
+        preprocess = request.args.get('preprocess', 'false').lower() == 'true'
+        if preprocess:
+            try:
+                frame = preprocess_frame(frame, apply_sharpen=True)
+            except Exception as e_preprocess:
+                print(f"Erro ao aplicar pré-processamento na pré-visualização: {e_preprocess}")
         
         # Converte frame para JPEG
         ret, buffer = cv2.imencode('.jpg', frame)
@@ -3335,23 +4448,89 @@ def tests_capture(session_id):
         if not session_data:
             return jsonify({"success": False, "message": "Sessão não encontrada"}), 404
         
-        # Captura frame da câmera
-        try:
-            frame = camera_manager.read_frame()
-            if frame is None:
-                # Se não conseguiu capturar frame, retorna erro mas não quebra o sistema
-                return jsonify({
-                    "success": False, 
-                    "message": "Falha ao capturar frame - câmera indisponível",
-                    "error_type": "camera_error"
-                }), 500
-        except Exception as e:
-            print(f"Erro ao capturar frame: {e}")
+        # Processa camera_id se fornecido
+        data = request.get_json() or {}
+        camera_id = data.get('camera_id')
+        is_test_capture = data.get('test_capture', False)
+        
+        if camera_id:
+            print(f"🎥 Câmera selecionada para captura: {camera_id}")
+            # Troca para a câmera selecionada antes de capturar
+            try:
+                # Mapeia o ID da câmera para o tipo correto
+                if camera_id.startswith('camera_'):
+                    # Para câmeras locais (camera_0, camera_1, etc.)
+                    camera_index = int(camera_id.split('_')[1])
+                    # Mapeia para tipos suportados pelo camera_manager
+                    if camera_index == 0:
+                        camera_type = 'local'
+                    else:
+                        # Para câmeras USB, usa local como fallback
+                        camera_type = 'local'
+                        print(f"⚠️ Câmera USB {camera_index} mapeada para 'local' (fallback)")
+                elif camera_id == 'ip':
+                    camera_type = 'ip'
+                else:
+                    camera_type = 'local'
+                
+                print(f"🔄 Trocando para câmera: {camera_type}")
+                
+                # Aguarda um pouco para garantir que a câmera anterior foi liberada
+                time.sleep(0.5)
+                
+                camera_manager.switch_camera(camera_type)
+                print(f"✅ Câmera alterada para: {camera_type}")
+                
+                # Aguarda um pouco para a câmera estabilizar
+                time.sleep(1.0)
+                
+            except Exception as camera_error:
+                print(f"⚠️ Erro ao trocar câmera: {camera_error}")
+                # Continua com a câmera atual se não conseguir trocar
+        
+        # Captura frame da câmera com retry
+        max_retries = 3
+        frame = None
+        
+        for attempt in range(max_retries):
+            try:
+                print(f"🔄 Tentativa {attempt + 1} de captura de frame...")
+                frame = camera_manager.read_frame()
+                if frame is not None:
+                    print(f"✅ Frame capturado com sucesso na tentativa {attempt + 1}")
+                    break
+                else:
+                    print(f"⚠️ Frame nulo na tentativa {attempt + 1}")
+                    if attempt < max_retries - 1:
+                        time.sleep(0.5)  # Aguarda 500ms antes de tentar novamente
+            except Exception as e:
+                print(f"❌ Erro na tentativa {attempt + 1}: {e}")
+                if attempt < max_retries - 1:
+                    time.sleep(0.5)  # Aguarda 500ms antes de tentar novamente
+                else:
+                    print(f"❌ Todas as tentativas falharam")
+                    return jsonify({
+                        "success": False, 
+                        "message": f"Falha ao capturar frame após {max_retries} tentativas: {e}",
+                        "error_type": "camera_exception"
+                    }), 500
+        
+        if frame is None:
+            print("❌ Não foi possível capturar frame após todas as tentativas")
             return jsonify({
                 "success": False, 
-                "message": f"Erro ao capturar frame: {e}",
-                "error_type": "camera_exception"
+                "message": "Falha ao capturar frame - câmera indisponível após múltiplas tentativas",
+                "error_type": "camera_error"
             }), 500
+        
+        # Se for um teste, não salva no banco de dados
+        if is_test_capture:
+            print("🧪 Teste de câmera - não salvando no banco de dados")
+            return jsonify({
+                "success": True, 
+                "message": "Teste de câmera bem-sucedido",
+                "test_capture": True
+            })
         
         # Salva imagem
         today_str = datetime.datetime.now().strftime("%Y-%m-%d")
@@ -3952,46 +5131,30 @@ def tests_get_cameras():
     
     try:
         import cv2
+        import time
         cameras = []
         
-        # Câmera integrada (índice 0)
-        try:
-            cap = cv2.VideoCapture(0)
-            if cap.isOpened():
-                # Testa se consegue ler um frame
-                ret, frame = cap.read()
-                if ret and frame is not None:
-                    cameras.append({
-                        'id': 'local',
-                        'name': 'Câmera Integrada',
-                        'type': 'integrated',
-                        'model': 'Sistema',
-                        'resolution': '640x480',
-                        'fps': '15',
-                        'available': True
-                    })
-                cap.release()
-        except Exception as e:
-            print(f"Erro ao testar câmera integrada: {e}")
+        print("=== DETECTANDO CÂMERAS ===")
         
-        # Câmeras USB (índices 1-10 para detectar mais câmeras)
-        for i in range(1, 11):
+        # Testa índices de 0 a 15 para detectar todas as câmeras possíveis
+        for i in range(16):  # Aumentado para detectar mais câmeras
             try:
+                print(f"Testando câmera índice {i}...")
                 cap = cv2.VideoCapture(i)
+                
                 if cap.isOpened():
-                    # Configura propriedades da câmera
+                    # Configura propriedades básicas
                     cap.set(cv2.CAP_PROP_FRAME_WIDTH, 640)
                     cap.set(cv2.CAP_PROP_FRAME_HEIGHT, 480)
                     cap.set(cv2.CAP_PROP_FPS, 30)
                     
                     # Testa se consegue ler um frame com timeout
-                    import time
                     start_time = time.time()
                     ret = False
                     frame = None
                     
-                    # Tenta ler frame por até 2 segundos
-                    while time.time() - start_time < 2.0:
+                    # Tenta ler frame por até 3 segundos
+                    while time.time() - start_time < 3.0:
                         ret, frame = cap.read()
                         if ret and frame is not None:
                             break
@@ -4003,29 +5166,69 @@ def tests_get_cameras():
                         height = int(cap.get(cv2.CAP_PROP_FRAME_HEIGHT))
                         fps = int(cap.get(cv2.CAP_PROP_FPS))
                         
-                        cameras.append({
-                            'id': f'usb_{i}',
-                            'name': f'Câmera USB {i}',
-                            'type': 'usb',
-                            'model': f'USB Camera {i}',
+                        # Determina o tipo de câmera baseado no índice
+                        if i == 0:
+                            camera_type = 'integrated'
+                            camera_name = 'Câmera Integrada'
+                            camera_model = 'Sistema'
+                        else:
+                            camera_type = 'usb'
+                            camera_name = f'Câmera USB {i}'
+                            camera_model = f'USB Camera {i}'
+                        
+                        camera_info = {
+                            'id': f'camera_{i}',
+                            'index': i,
+                            'name': camera_name,
+                            'type': camera_type,
+                            'model': camera_model,
                             'resolution': f'{width}x{height}',
                             'fps': str(fps),
                             'available': True
-                        })
-                        print(f"Câmera USB {i} detectada: {width}x{height} @ {fps}fps")
+                        }
+                        
+                        cameras.append(camera_info)
+                        print(f"✅ Câmera {i} detectada: {camera_name} - {width}x{height} @ {fps}fps")
                     else:
-                        print(f"Câmera USB {i} não conseguiu capturar frame")
+                        print(f"❌ Câmera {i} não conseguiu capturar frame")
                 
                 cap.release()
-                time.sleep(0.1)  # Pequena pausa entre testes
+                time.sleep(0.2)  # Pausa maior entre testes para evitar conflitos
                 
             except Exception as e:
-                print(f"Erro ao testar câmera USB {i}: {e}")
+                print(f"❌ Erro ao testar câmera {i}: {e}")
                 continue
         
+        # Se não detectou nenhuma câmera, adiciona opções genéricas
+        if not cameras:
+            print("⚠️ Nenhuma câmera detectada, adicionando opções genéricas")
+            cameras.extend([
+                {
+                    'id': 'camera_0',
+                    'index': 0,
+                    'name': 'Câmera Integrada',
+                    'type': 'integrated',
+                    'model': 'Sistema',
+                    'resolution': '640x480',
+                    'fps': '30',
+                    'available': True
+                },
+                {
+                    'id': 'camera_1',
+                    'index': 1,
+                    'name': 'Câmera USB',
+                    'type': 'usb',
+                    'model': 'USB Camera',
+                    'resolution': '640x480',
+                    'fps': '30',
+                    'available': True
+                }
+            ])
+
         # Câmera IP (sempre disponível, mas não testa conexão)
         cameras.append({
             'id': 'ip',
+            'index': -1,
             'name': 'Câmera IP LIA',
             'type': 'ip',
             'model': 'IP Camera',
@@ -4033,6 +5236,10 @@ def tests_get_cameras():
             'fps': '30',
             'available': True
         })
+        
+        print(f"=== TOTAL DE CÂMERAS DETECTADAS: {len(cameras)} ===")
+        for cam in cameras:
+            print(f"  - {cam['name']} (ID: {cam['id']}, Índice: {cam['index']})")
         
         return jsonify({"success": True, "cameras": cameras})
     except Exception as e:
@@ -4526,6 +5733,701 @@ def tests_export(session_id):
         
     except Exception as e:
         print(f"Erro na exportação: {e}")
+        return jsonify({"success": False, "message": str(e)}), 500
+
+# ==================== ROTAS PARA GERENCIAMENTO DE LABORATÓRIOS ====================
+
+@app.route("/api/laboratories", methods=["GET"])
+def get_laboratories():
+    """Obtém todos os laboratórios cadastrados"""
+    try:
+        if not db:
+            return jsonify({"success": False, "message": "Firebase não inicializado"}), 500
+        
+        laboratories_data = db.child("Laboratories").get()
+        
+        if not laboratories_data:
+            return jsonify({"success": True, "laboratories": []})
+        
+        laboratories = []
+        if isinstance(laboratories_data, dict):
+            for key, lab_data in laboratories_data.items():
+                if lab_data:
+                    laboratories.append({
+                        "id": key,
+                        "code": lab_data.get("code", ""),
+                        "name": lab_data.get("name", ""),
+                        "description": lab_data.get("description", "")
+                    })
+        
+        return jsonify({"success": True, "laboratories": laboratories})
+        
+    except Exception as e:
+        print(f"Erro ao obter laboratórios: {e}")
+        return jsonify({"success": False, "message": str(e)}), 500
+
+@app.route("/api/laboratories", methods=["POST"])
+def create_laboratory():
+    """Cria um novo laboratório"""
+    try:
+        if not db:
+            return jsonify({"success": False, "message": "Firebase não inicializado"}), 500
+        
+        data = request.get_json()
+        code = data.get("code", "").strip()
+        name = data.get("name", "").strip()
+        description = data.get("description", "").strip()
+        
+        if not code or not name:
+            return jsonify({"success": False, "message": "Código e nome são obrigatórios"}), 400
+        
+        # Verifica se já existe um laboratório com o mesmo código
+        existing_labs = db.child("Laboratories").get()
+        if existing_labs:
+            for lab_id, lab_data in existing_labs.items():
+                if lab_data and lab_data.get("code") == code:
+                    return jsonify({"success": False, "message": "Já existe um laboratório com este código"}), 400
+        
+        # Cria o novo laboratório
+        current_time = datetime.datetime.now().isoformat()
+        lab_data = {
+            "code": code,
+            "name": name,
+            "description": description,
+            "created_at": current_time
+        }
+        
+        new_lab_ref = db.child("Laboratories").push(lab_data)
+        lab_id = new_lab_ref.key
+        
+        return jsonify({
+            "success": True, 
+            "message": "Laboratório criado com sucesso",
+            "laboratory": {
+                "id": lab_id,
+                "code": code,
+                "name": name,
+                "description": description
+            }
+        })
+        
+    except Exception as e:
+        print(f"Erro ao criar laboratório: {e}")
+        return jsonify({"success": False, "message": str(e)}), 500
+
+@app.route("/api/laboratories/<lab_id>", methods=["PUT"])
+def update_laboratory(lab_id):
+    """Atualiza um laboratório existente"""
+    try:
+        if not db:
+            return jsonify({"success": False, "message": "Firebase não inicializado"}), 500
+        
+        data = request.get_json()
+        code = data.get("code", "").strip()
+        name = data.get("name", "").strip()
+        description = data.get("description", "").strip()
+        
+        if not code or not name:
+            return jsonify({"success": False, "message": "Código e nome são obrigatórios"}), 400
+        
+        # Verifica se o laboratório existe
+        lab_data = db.child("Laboratories").child(lab_id).get()
+        if not lab_data:
+            return jsonify({"success": False, "message": "Laboratório não encontrado"}), 404
+        
+        # Verifica se já existe outro laboratório com o mesmo código
+        existing_labs = db.child("Laboratories").get()
+        if existing_labs:
+            for existing_id, existing_data in existing_labs.items():
+                if existing_id != lab_id and existing_data and existing_data.get("code") == code:
+                    return jsonify({"success": False, "message": "Já existe um laboratório com este código"}), 400
+        
+        # Atualiza o laboratório
+        current_time = datetime.datetime.now().isoformat()
+        updated_data = {
+            "code": code,
+            "name": name,
+            "description": description,
+            "updated_at": current_time
+        }
+        
+        db.child("Laboratories").child(lab_id).update(updated_data)
+        
+        return jsonify({
+            "success": True, 
+            "message": "Laboratório atualizado com sucesso",
+            "laboratory": {
+                "id": lab_id,
+                "code": code,
+                "name": name,
+                "description": description
+            }
+        })
+        
+    except Exception as e:
+        print(f"Erro ao atualizar laboratório: {e}")
+        return jsonify({"success": False, "message": str(e)}), 500
+
+@app.route("/api/laboratories/<lab_id>", methods=["DELETE"])
+def delete_laboratory(lab_id):
+    """Remove um laboratório"""
+    try:
+        if not db:
+            return jsonify({"success": False, "message": "Firebase não inicializado"}), 500
+        
+        # Verifica se o laboratório existe
+        lab_data = db.child("Laboratories").child(lab_id).get()
+        if not lab_data:
+            return jsonify({"success": False, "message": "Laboratório não encontrado"}), 404
+        
+        # Verifica se há estudantes associados a este laboratório
+        students_data = db.child("Students").get()
+        if students_data:
+            for student_id, student_data in students_data.items():
+                if student_data and student_data.get("classes"):
+                    classes = student_data.get("classes", {})
+                    if isinstance(classes, dict):
+                        for class_code in classes.keys():
+                            if class_code == lab_data.get("code"):
+                                return jsonify({
+                                    "success": False, 
+                                    "message": "Não é possível excluir este laboratório pois há estudantes associados a ele"
+                                }), 400
+        
+        # Remove o laboratório
+        db.child("Laboratories").child(lab_id).remove()
+        
+        return jsonify({"success": True, "message": "Laboratório removido com sucesso"})
+        
+    except Exception as e:
+        print(f"Erro ao remover laboratório: {e}")
+        return jsonify({"success": False, "message": str(e)}), 500
+
+@app.route("/api/laboratories/initialize", methods=["POST"])
+def initialize_laboratories():
+    """Inicializa os laboratórios padrão do sistema"""
+    try:
+        if not db:
+            return jsonify({"success": False, "message": "Firebase não inicializado"}), 500
+        
+        # Verifica se já existem laboratórios
+        existing_labs = db.child("Laboratories").get()
+        if existing_labs:
+            return jsonify({"success": False, "message": "Laboratórios já foram inicializados"}), 400
+        
+        # Laboratórios padrão do sistema
+        default_laboratories = [
+            {
+                "code": "CS",
+                "name": "Introdução à Ciência da Computação",
+                "description": "Laboratório para disciplinas de introdução à computação"
+            },
+            {
+                "code": "LIA",
+                "name": "Laboratório de Inteligência Aplicada",
+                "description": "Laboratório especializado em inteligência artificial e machine learning"
+            },
+            {
+                "code": "LEDS",
+                "name": "Laboratório de Sistemas Embarcados e Distribuídos",
+                "description": "Laboratório para desenvolvimento de sistemas embarcados e distribuídos"
+            },
+            {
+                "code": "DS",
+                "name": "Ciência de Dados",
+                "description": "Laboratório para análise e processamento de dados"
+            }
+        ]
+        
+        # Adiciona os laboratórios ao Firebase
+        current_time = datetime.datetime.now().isoformat()
+        for lab_data in default_laboratories:
+            lab_data["created_at"] = current_time
+            db.child("Laboratories").push(lab_data)
+        
+        return jsonify({
+            "success": True, 
+            "message": "Laboratórios padrão inicializados com sucesso",
+            "count": len(default_laboratories)
+        })
+        
+    except Exception as e:
+        print(f"Erro ao inicializar laboratórios: {e}")
+        return jsonify({"success": False, "message": str(e)}), 500
+
+@app.route("/get_student_classes/<student_id>", methods=["GET"])
+def get_student_classes(student_id):
+    """Obtém as classes de um estudante específico"""
+    try:
+        if not db:
+            return jsonify({"success": False, "message": "Firebase não inicializado"}), 500
+        
+        student_data = db.child("Students").child(student_id).get()
+        
+        if not student_data:
+            return jsonify({"success": False, "message": "Estudante não encontrado"}), 404
+        
+        classes = student_data.get("classes", {})
+        
+        return jsonify({"success": True, "classes": classes})
+        
+    except Exception as e:
+        print(f"Erro ao obter classes do estudante: {e}")
+        return jsonify({"success": False, "message": str(e)}), 500
+
+@app.route("/debug_attendance/<student_id>", methods=["GET"])
+def debug_attendance(student_id):
+    """Rota de debug para verificar a estrutura dos dados de presença"""
+    try:
+        if not db:
+            return jsonify({"success": False, "message": "Firebase não inicializado"}), 500
+        
+        # Busca todos os dados de presença
+        all_attendance = db.child("AttendanceHistory").get()
+        student_attendance = db.child(f"AttendanceHistory/{student_id}").get()
+        
+        return jsonify({
+            "success": True,
+            "all_attendance_keys": list(all_attendance.keys()) if all_attendance else [],
+            "student_attendance": student_attendance,
+            "student_id": student_id
+        })
+        
+    except Exception as e:
+        print(f"Erro no debug: {e}")
+        return jsonify({"success": False, "message": str(e)}), 500
+
+@app.route("/add_manual_attendance/<student_id>", methods=["POST"])
+def add_manual_attendance(student_id):
+    """Adiciona um registro manual de presença"""
+    try:
+        if not db:
+            return jsonify({"success": False, "message": "Firebase não inicializado"}), 500
+        
+        data = request.json
+        date = data.get('date')
+        time = data.get('time')
+        class_name = data.get('class')
+        reason = data.get('reason', '')
+        
+        if not all([date, time, class_name]):
+            return jsonify({"success": False, "message": "Data, horário e laboratório são obrigatórios"}), 400
+        
+        # Converte a data para o formato DD/MM/YYYY usado pelo sistema
+        try:
+            # Se a data vem no formato YYYY-MM-DD, converte para DD/MM/YYYY
+            if "-" in date:
+                date_obj = datetime.datetime.strptime(date, "%Y-%m-%d")
+                formatted_date = date_obj.strftime("%d/%m/%Y")
+            else:
+                formatted_date = date
+        except ValueError:
+            formatted_date = date
+        
+        # Padroniza o horário para incluir segundos (formato HH:MM:SS)
+        if len(time.split(':')) == 2:  # Se só tem HH:MM, adiciona segundos
+            time_with_seconds = f"{time}:00"
+        else:
+            time_with_seconds = time
+        
+        # Cria o timestamp completo no formato usado pelo sistema (DD/MM/YYYY HH:MM:SS)
+        timestamp = f"{formatted_date} {time_with_seconds}"
+        
+        # Cria o registro manual
+        manual_record = {
+            "timestamp": timestamp,
+            "date": formatted_date,
+            "class": class_name,
+            "source": "Registro Manual",
+            "student_name": data.get('student_name', ''),
+            "is_manual": True,
+            "manual_reason": reason,
+            "added_by": "admin",  # Pode ser expandido para incluir usuário logado
+            "created_at": datetime.datetime.now().isoformat()
+        }
+        
+        # Adiciona o registro ao histórico
+        history_ref = db.child(f"AttendanceHistory/{student_id}")
+        new_ref = history_ref.push(manual_record)
+        
+        if new_ref:
+            return jsonify({
+                "success": True,
+                "message": "Registro manual adicionado com sucesso",
+                "record_id": new_ref.key
+            })
+        else:
+            return jsonify({"success": False, "message": "Erro ao salvar registro"}), 500
+            
+    except Exception as e:
+        print(f"Erro ao adicionar registro manual: {e}")
+        return jsonify({"success": False, "message": str(e)}), 500
+
+@app.route("/disregard_attendance/<student_id>/<record_id>", methods=["POST"])
+def disregard_attendance(student_id, record_id):
+    """Desconsidera um registro de presença"""
+    try:
+        if not db:
+            return jsonify({"success": False, "message": "Firebase não inicializado"}), 500
+        
+        data = request.json
+        reason = data.get('reason', '')
+        
+        # Busca o registro atual
+        record_ref = db.child(f"AttendanceHistory/{student_id}/{record_id}")
+        current_record = record_ref.get()
+        
+        if not current_record:
+            return jsonify({"success": False, "message": "Registro não encontrado"}), 404
+        
+        # Atualiza o registro com as informações de desconsideração
+        updated_record = dict(current_record)
+        updated_record.update({
+            "is_disregarded": True,
+            "disregard_reason": reason,
+            "disregarded_at": datetime.datetime.now().isoformat(),
+            "disregarded_by": "admin"  # Pode ser expandido para incluir usuário logado
+        })
+        
+        # Salva o registro atualizado
+        record_ref.set(updated_record)
+        
+        return jsonify({
+            "success": True,
+            "message": "Registro desconsiderado com sucesso"
+        })
+        
+    except Exception as e:
+        print(f"Erro ao desconsiderar registro: {e}")
+        return jsonify({"success": False, "message": str(e)}), 500
+
+@app.route("/get_audit_status/<student_id>", methods=["GET"])
+def get_audit_status(student_id):
+    """
+    Retorna o status de auditoria de um estudante específico
+    Conta apenas registros auditáveis (com imagem)
+    """
+    try:
+        # Busca o histórico de presenças do aluno
+        history_ref = db.child(f"AttendanceHistory/{student_id}").get()
+        
+        if not history_ref:
+            return jsonify({
+                "success": True,
+                "pending_count": 0,
+                "total_count": 0,
+                "message": "Nenhum registro encontrado"
+            })
+        
+        pending_count = 0
+        total_count = 0
+        
+        # Processa os registros
+        if isinstance(history_ref, dict):
+            for record_id, record in history_ref.items():
+                if isinstance(record, dict):
+                    # Verifica se o registro é auditável (tem imagem)
+                    if is_auditable_record(record):
+                        total_count += 1
+                        audit_status = record.get("audit_status", "pending")
+                        if audit_status != "audited":
+                            pending_count += 1
+        elif isinstance(history_ref, list):
+            for record in history_ref:
+                if isinstance(record, dict):
+                    # Verifica se o registro é auditável (tem imagem)
+                    if is_auditable_record(record):
+                        total_count += 1
+                        audit_status = record.get("audit_status", "pending")
+                        if audit_status != "audited":
+                            pending_count += 1
+        
+        return jsonify({
+            "success": True,
+            "pending_count": pending_count,
+            "total_count": total_count,
+            "message": f"{pending_count} registros pendentes de {total_count} auditáveis"
+        })
+        
+    except Exception as e:
+        print(f"Erro ao buscar status de auditoria: {e}")
+        import traceback
+        print(traceback.format_exc())
+        return jsonify({
+            "success": False,
+            "message": f"Erro ao buscar status de auditoria: {e}"
+        }), 500
+
+def is_auditable_record(record):
+    """
+    Verifica se um registro é auditável (possui imagem)
+    """
+    try:
+        # Verifica se não é um registro manual
+        source = record.get("source", "")
+        if source and "manual" in source.lower():
+            return False
+        
+        # Verifica se não está desconsiderado
+        if record.get("is_disregarded", False):
+            return False
+        
+        # Verifica se tem informações de captura
+        capture_info = record.get("capture_info")
+        if capture_info and capture_info.get("capture_url"):
+            return True
+        
+        # Se não tem capture_info, verifica se pode encontrar imagem correspondente
+        student_name = record.get("student_name", "")
+        timestamp = record.get("timestamp", "")
+        
+        if student_name and timestamp:
+            # Busca imagem correspondente
+            matching_image = find_matching_capture_image(student_name, timestamp)
+            if matching_image:
+                return True
+        
+        return False
+        
+    except Exception as e:
+        print(f"Erro ao verificar se registro é auditável: {e}")
+        return False
+
+@app.route("/get_student_punch_clock/<student_id>", methods=["GET"])
+def get_student_punch_clock(student_id):
+    """Busca os dados de ponto (entrada/saída) de um estudante"""
+    try:
+        if not db:
+            return jsonify({"success": False, "message": "Firebase não inicializado"}), 500
+        
+        # Busca o histórico de presenças do estudante
+        attendance_data = db.child(f"AttendanceHistory/{student_id}").get()
+        
+        if not attendance_data:
+            return jsonify({
+                "success": True,
+                "punch_data": {
+                    "status": "Nenhum registro",
+                    "first_entry": None,
+                    "last_exit": None,
+                    "is_open": False
+                }
+            })
+        
+        # Converte os dados para uma lista de registros (apenas os não desconsiderados)
+        student_records = []
+        if isinstance(attendance_data, dict):
+            for record_id, record_data in attendance_data.items():
+                if isinstance(record_data, dict):
+                    # Ignora registros desconsiderados
+                    if record_data.get("is_disregarded", False):
+                        continue
+                    
+                    student_records.append({
+                        "date": record_data.get("date", ""),
+                        "timestamp": record_data.get("timestamp", ""),
+                        "time": record_data.get("timestamp", "").split(" ")[1] if " " in record_data.get("timestamp", "") else "",
+                        "class": record_data.get("class", ""),
+                        "source": record_data.get("source", ""),
+                        "is_manual": record_data.get("is_manual", False),
+                        "is_disregarded": record_data.get("is_disregarded", False)
+                    })
+        
+        if not student_records:
+            return jsonify({
+                "success": True,
+                "punch_data": {
+                    "status": "Nenhum registro",
+                    "first_entry": None,
+                    "last_exit": None,
+                    "is_open": False
+                }
+            })
+        
+        # Função auxiliar para ordenação cronológica correta
+        def parse_timestamp_for_sort(timestamp_str):
+            """Converte timestamp para datetime para ordenação correta"""
+            try:
+                # Tenta diferentes formatos de timestamp
+                formats = [
+                    "%d/%m/%Y %H:%M:%S",      # 23/09/2025 14:30:00
+                    "%Y-%m-%d %H:%M:%S",      # 2025-09-23 14:30:00
+                    "%d/%m/%Y %H:%M",         # 23/09/2025 14:30
+                    "%Y-%m-%d %H:%M",         # 2025-09-23 14:30
+                ]
+                
+                for fmt in formats:
+                    try:
+                        return datetime.datetime.strptime(timestamp_str, fmt)
+                    except ValueError:
+                        continue
+                
+                # Se nenhum formato funcionar, tenta parse manual
+                return datetime.datetime.fromisoformat(timestamp_str.replace(' ', 'T'))
+            except:
+                # Se tudo falhar, retorna datetime atual
+                return datetime.datetime.now()
+        
+        # Ordena registros por timestamp cronológico
+        student_records.sort(key=lambda x: parse_timestamp_for_sort(x["timestamp"]))
+        
+        # Agrupa por data (inclui registros manuais e automáticos)
+        records_by_date = {}
+        for record in student_records:
+            date = record["date"]
+            if date not in records_by_date:
+                records_by_date[date] = []
+            records_by_date[date].append(record)
+        
+        # Ordena registros dentro de cada data por timestamp cronológico
+        for date in records_by_date:
+            records_by_date[date].sort(key=lambda x: parse_timestamp_for_sort(x["timestamp"]))
+            print(f"DEBUG: Registros ordenados para {date}:")
+            for i, record in enumerate(records_by_date[date]):
+                print(f"  {i+1}. {record['timestamp']} - {record.get('source', 'N/A')} - Manual: {record.get('is_manual', False)}")
+        
+        # Pega a data mais recente (converte para datetime para comparação correta)
+        
+        # Converte as datas para datetime para comparação
+        date_objects = {}
+        for date_str in records_by_date.keys():
+            try:
+                # Tenta diferentes formatos de data
+                if "/" in date_str:
+                    # Formato DD/MM/YYYY
+                    date_obj = datetime.datetime.strptime(date_str, "%d/%m/%Y")
+                elif "-" in date_str:
+                    # Formato YYYY-MM-DD
+                    date_obj = datetime.datetime.strptime(date_str, "%Y-%m-%d")
+                else:
+                    # Formato padrão
+                    date_obj = datetime.datetime.strptime(date_str, "%Y-%m-%d")
+                
+                date_objects[date_str] = date_obj
+            except ValueError:
+                # Se não conseguir converter, usa a data como string
+                date_objects[date_str] = datetime.datetime.min
+        
+        # Encontra a data mais recente
+        latest_date = max(date_objects.keys(), key=lambda x: date_objects[x])
+        latest_records = records_by_date[latest_date]
+        
+        print(f"DEBUG: Data mais recente encontrada: {latest_date}")
+        print(f"DEBUG: Registros da data mais recente: {len(latest_records)}")
+        
+        # Ordena registros do dia por timestamp cronológico
+        latest_records.sort(key=lambda x: parse_timestamp_for_sort(x["timestamp"]))
+        
+        print(f"DEBUG: Registros ordenados cronologicamente:")
+        for i, record in enumerate(latest_records):
+            print(f"  {i+1}. {record['timestamp']} - {record.get('source', 'N/A')} - Manual: {record.get('is_manual', False)}")
+        
+        # Primeira entrada do dia (registro mais antigo)
+        first_entry = latest_records[0]
+        
+        # Última saída do dia (registro mais recente)
+        last_exit = latest_records[-1]
+        
+        print(f"DEBUG: Primeira entrada: {first_entry['timestamp']} - {first_entry.get('source', 'N/A')}")
+        print(f"DEBUG: Última saída: {last_exit['timestamp']} - {last_exit.get('source', 'N/A')}")
+        
+        # Determina se está em aberto (apenas uma entrada no dia)
+        is_open = len(latest_records) == 1
+        
+        # Calcula a duração em minutos
+        def parse_timestamp(timestamp_str):
+            """Função auxiliar para fazer parse de timestamp em diferentes formatos"""
+            # Lista de formatos possíveis
+            formats = [
+                "%Y-%m-%d %H:%M:%S",      # 2025-09-23 16:20:04
+                "%d/%m/%Y %H:%M:%S",      # 23/09/2025 16:20:04
+                "%Y-%m-%d %H:%M",         # 2025-09-23 16:20
+                "%d/%m/%Y %H:%M",         # 23/09/2025 16:20
+                "%Y-%m-%dT%H:%M:%S",      # 2025-09-23T16:20:04
+                "%d/%m/%YT%H:%M",         # 23/09/2025T18:01
+            ]
+            
+            for fmt in formats:
+                try:
+                    return datetime.datetime.strptime(timestamp_str, fmt)
+                except ValueError:
+                    continue
+            
+            # Se nenhum formato funcionar, tenta fromisoformat
+            try:
+                return datetime.datetime.fromisoformat(timestamp_str.replace(' ', 'T'))
+            except ValueError:
+                # Último recurso: tenta parse manual
+                try:
+                    # Remove caracteres especiais e tenta parse
+                    clean_timestamp = timestamp_str.replace('T', ' ').replace('/', '-')
+                    return datetime.datetime.fromisoformat(clean_timestamp)
+                except:
+                    # Se tudo falhar, retorna datetime atual
+                    print(f"AVISO: Não foi possível fazer parse do timestamp: {timestamp_str}")
+                    return datetime.datetime.now()
+        
+        entry_datetime = parse_timestamp(first_entry["timestamp"])
+        exit_datetime = parse_timestamp(last_exit["timestamp"])
+        
+        # Verifica se é a data atual
+        today = datetime.datetime.now().strftime("%d/%m/%Y")
+        is_today = latest_date == today
+        
+        # Calcula a duração
+        if is_open:
+            # Se o ponto está em aberto, calcula duração até agora
+            current_time = datetime.datetime.now()
+            duration_minutes = int((current_time - entry_datetime).total_seconds() / 60)
+        else:
+            # Se o ponto está fechado, calcula duração entre entrada e saída
+            duration_minutes = int((exit_datetime - entry_datetime).total_seconds() / 60)
+        
+        # Formata a duração
+        hours = duration_minutes // 60
+        minutes = duration_minutes % 60
+        
+        if is_open:
+            if is_today:
+                formatted_duration = f"{hours}h {minutes}min (dia atual)"
+            else:
+                formatted_duration = f"{hours}h {minutes}min (em aberto)"
+        else:
+            formatted_duration = f"{hours}h {minutes}min"
+        
+        punch_data = {
+            "status": "EM ABERTO" if is_open else "Fechado",
+            "date": latest_date,
+            "entry_time": first_entry["time"],
+            "exit_time": last_exit["time"] if not is_open else None,
+            "entry_class": first_entry["class"],
+            "exit_class": last_exit["class"] if not is_open else None,
+            "entry_source": first_entry["source"],
+            "exit_source": last_exit["source"] if not is_open else None,
+            "is_open": is_open,
+            "is_today": is_today,
+            "total_records": len(latest_records),
+            "duration_minutes": duration_minutes,
+            "formatted_duration": formatted_duration,
+            "first_entry": {
+                "time": first_entry["time"],
+                "class": first_entry["class"],
+                "source": first_entry["source"]
+            },
+            "last_exit": {
+                "time": last_exit["time"],
+                "class": last_exit["class"],
+                "source": last_exit["source"]
+            } if not is_open else None
+        }
+        
+        return jsonify({
+            "success": True,
+            "punch_data": punch_data
+        })
+        
+    except Exception as e:
+        print(f"Erro ao buscar dados de ponto do estudante: {e}")
         return jsonify({"success": False, "message": str(e)}), 500
 
 if __name__ == "__main__":

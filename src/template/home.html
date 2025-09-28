@@ -438,26 +438,8 @@
     </div>
 
     <div class="wrapper">
-        <header>
-            <div class="header-content">
-                <div class="logo">
-                    <div class="logo-icon">
-                        <i class="fas fa-user-check"></i>
-                    </div>
-                    <div class="logo-text">
-                        <h1>Sistema de Presença</h1>
-                        <p>Laboratório de Inteligência Aplicada</p>
-                    </div>
-                </div>
-                <nav class="main-nav">
-                    <a href="/" class="nav-link active">Início</a>
-                    <a href="/recognize" class="nav-link">Registrar Presença</a>
-                    <a href="/real_time" class="nav-link">Monitoramento</a>
-                    <a href="/tests" class="nav-link">Testes</a>
-                    <a href="/teacher_login" class="nav-link">Login</a>
-                </nav>
-            </div>
-        </header>
+        {% set active_page = 'home' %}
+        {% include 'components/header.html' %}
 
         <main>
             <div class="main-content">
@@ -525,8 +507,8 @@
                         <a href="/tests" class="action-btn">
                             <i class="fas fa-chart-line"></i> Testes & Análise
                         </a>
-                        <a href="/teacher_login" class="action-btn">
-                            <i class="fas fa-user-tie"></i> Área do Professor
+                        <a href="/attendance" class="action-btn">
+                            <i class="fas fa-user-tie"></i> Gestão
                         </a>
                     </div>
                     <div class="help-box">

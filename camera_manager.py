@@ -11,18 +11,27 @@ class CameraManager:
         self.current_camera_type = None
         self.consecutive_errors = 0
         self.last_reconnect = time.time()
-        self.initialize_local_camera()  # Inicializa com a câmera local por padrão
-        self.current_camera = self.local_camera
-        self.current_camera_type = "local"
+        success = self.initialize_local_camera()  # Inicializa com a câmera local por padrão
+        if success:
+            self.current_camera = self.local_camera
+            self.current_camera_type = "local"
+        else:
+            print("Aviso: Câmera local não pôde ser inicializada no construtor")
         
     def initialize_local_camera(self):
         """Inicializa a câmera local"""
         if self.local_camera is None:
             print("Inicializando câmera local...")
             self.local_camera = cv2.VideoCapture(0)
+            if not self.local_camera.isOpened():
+                print("Erro: Câmera local não pôde ser aberta")
+                return False
             self.local_camera.set(cv2.CAP_PROP_FRAME_WIDTH, 640)
             self.local_camera.set(cv2.CAP_PROP_FRAME_HEIGHT, 480)
             self.local_camera.set(cv2.CAP_PROP_FPS, 15)
+            print("Câmera local inicializada com sucesso")
+            return True
+        return True
             
     def initialize_ip_camera(self):
         """Inicializa a câmera IP seguindo a lógica de teste_camera_ip.py"""
@@ -87,10 +96,14 @@ class CameraManager:
     def read_frame(self):
         """Lê um frame da câmera atual com tratamento de erros aprimorado"""
         if self.current_camera is None:
-            print("Erro: Nenhuma câmera selecionada. Inicializando a câmera local...")
-            self.initialize_local_camera()
-            self.current_camera = self.local_camera
-            self.current_camera_type = "local"
+            print("Erro: Nenhuma câmera selecionada. Tentando inicializar a câmera local...")
+            success = self.initialize_local_camera()
+            if success:
+                self.current_camera = self.local_camera
+                self.current_camera_type = "local"
+            else:
+                print("Falha ao inicializar câmera local")
+                return None
             
         try:
             ret, frame = self.current_camera.read()
@@ -112,9 +125,13 @@ class CameraManager:
                 # Se for a câmera local com muitos erros, tenta reinicializar
                 if self.current_camera_type == "local" and self.consecutive_errors >= 10:
                     print("Tentando reinicializar a câmera local")
-                    self.initialize_local_camera()
-                    self.current_camera = self.local_camera
-                    self.consecutive_errors = 0
+                    success = self.initialize_local_camera()
+                    if success:
+                        self.current_camera = self.local_camera
+                        self.consecutive_errors = 0
+                    else:
+                        print("Falha ao reinicializar câmera local")
+                        return None
                 
                 return None
             

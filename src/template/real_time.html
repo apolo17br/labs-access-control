@@ -209,6 +209,17 @@
       box-shadow: 0 4px 8px rgba(0,0,0,0.1);
     }
 
+    .action-btn.danger {
+      background-color: #dc3545;
+      color: white;
+    }
+    
+    .action-btn.danger:hover {
+      background-color: #c82333;
+      transform: translateY(-2px);
+      box-shadow: 0 4px 8px rgba(0, 0, 0, 0.2);
+    }
+
     .action-btn.secondary {
       background-color: var(--color-secondary);
     }
@@ -508,25 +519,8 @@
 </head>
 <body>
   <div class="wrapper">
-    <header>
-      <div class="header-content">
-        <div class="logo">
-          <div class="logo-icon">
-            <i class="fas fa-user-check"></i>
-          </div>
-          <div class="logo-text">
-            <h1>Sistema de Presença</h1>
-            <p>Laboratório de Inteligência Aplicada</p>
-          </div>
-        </div>
-        <nav class="main-nav">
-          <a href="/" class="nav-link">Início</a>
-          <a href="/recognize" class="nav-link">Registrar Presença</a>
-          <a href="/real_time" class="nav-link active">Monitoramento</a>
-          <a href="/teacher_login" class="nav-link">Login</a>
-        </nav>
-      </div>
-    </header>
+    {% set active_page = 'real_time' %}
+    {% include 'components/header.html' %}
 
     <main>
       <div class="main-content">
@@ -545,7 +539,16 @@
           </div>
           
           <div class="video-container">
-            <img id="realTimeVideo" src="/video_feed_real_time" alt="Câmera em tempo real" style="width: 100%; height: auto; display: block;">
+            <div id="cameraPlaceholder" style="width: 100%; height: 400px; background: #f0f0f0; display: flex; align-items: center; justify-content: center; border: 2px dashed #ccc; border-radius: 8px;">
+              <div style="text-align: center;">
+                <i class="fas fa-camera" style="font-size: 48px; color: #666; margin-bottom: 16px;"></i>
+                <p style="color: #666; margin: 0;">Clique no botão abaixo para iniciar a câmera</p>
+                <button onclick="startCamera()" class="action-btn" style="margin-top: 16px;">
+                  <i class="fas fa-play"></i> Iniciar Câmera
+                </button>
+              </div>
+            </div>
+            <img id="realTimeVideo" alt="Câmera em tempo real" style="width: 100%; height: auto; display: none;">
             <div id="loadingOverlay">
               <div class="loader"></div>
             </div>
@@ -560,24 +563,35 @@
             <a href="/" class="action-btn secondary">
               <i class="fas fa-home"></i> Voltar ao Início
             </a>
-            <button onclick="refreshCamera()" class="action-btn">
+            <button onclick="startCamera()" class="action-btn" id="startCameraBtn" style="display: none;">
+              <i class="fas fa-play"></i> Iniciar Câmera
+            </button>
+            <button onclick="stopCamera()" class="action-btn danger" id="stopCameraBtn" style="display: none;">
+              <i class="fas fa-stop"></i> Parar Câmera
+            </button>
+            <button onclick="refreshCamera()" class="action-btn" id="refreshCameraBtn" style="display: none;">
               <i class="fas fa-sync-alt"></i> Atualizar Câmera
             </button>
           </div>
 
-          <!-- NOVO: Controles de Zoom -->
+          <!-- Controles de Zoom e Pré-processamento -->
           <div class="zoom-controls" style="margin-top: 1.5rem; padding: 1rem; background-color: var(--color-primary-light); border-radius: 8px;">
             <label for="zoomSlider" style="display: block; margin-bottom: 0.5rem; font-weight: 500; color: var(--color-dark);">Nível de Zoom: <span id="zoomValue">1.0</span>x</label>
             <input type="range" id="zoomSlider" min="1" max="10" value="1" step="0.1" style="width: 100%; margin-bottom: 1rem;">
             <button id="applyZoomBtn" class="action-btn" style="width: 100%;">
                 <i class="fas fa-search"></i> Aplicar Zoom
             </button>
-            <!-- NOVO: Checkbox para pré-processamento -->
+            
+            <!-- Checkbox para pré-processamento independente do zoom -->
             <div style="margin-top: 1rem; display: flex; align-items: center; gap: 0.5rem;">
-              <input type="checkbox" id="preprocessCheckbox" checked>
-              <label for="preprocessCheckbox" style="font-weight: 500; color: var(--color-dark);">Ativar pré-processamento com zoom</label>
+              <input type="checkbox" id="preprocessCheckbox">
+              <label for="preprocessCheckbox" style="font-weight: 500; color: var(--color-dark);">Ativar pré-processamento de imagem</label>
             </div>
-            <!-- NOVO: Controles de threshold -->
+            <div style="margin-top: 0.5rem; font-size: 0.85rem; color: var(--color-text-light);">
+              <i class="fas fa-info-circle"></i> O pré-processamento melhora a qualidade do reconhecimento aplicando filtros de nitidez e correção de iluminação
+            </div>
+            
+            <!-- Controles de threshold -->
             <div style="margin-top: 1rem;">
               <label for="zoomThresholdInput" style="font-weight: 500; color: var(--color-dark);">Threshold com Zoom:</label>
               <input type="number" id="zoomThresholdInput" min="0.5" max="0.9" step="0.01" value="0.7" style="width: 70px; margin-left: 0.5rem;">
@@ -664,8 +678,8 @@
     setInterval(updateClock, 1000);
     updateClock();
 
-    // Lista para rastrear usuários já reconhecidos
-    const recognizedUsers = new Set();
+    // Lista para rastrear todos os reconhecimentos (permite múltiplos registros do mesmo usuário)
+    const allRecognitions = [];
     let recognitionCount = 0;
 
     // Função para buscar eventos de reconhecimento no servidor
@@ -675,10 +689,21 @@
         .then(data => {
           data.forEach(event => {
             const userName = event.user;
+            const timestamp = event.timestamp;
             
-            // Adiciona usuário à lista se ainda não estiver lá
-            if (!recognizedUsers.has(userName)) {
-              recognizedUsers.add(userName);
+            // Verifica se este reconhecimento já foi processado
+            const alreadyProcessed = allRecognitions.some(rec => 
+              rec.user === userName && Math.abs(rec.timestamp - timestamp) < 1.0
+            );
+            
+            if (!alreadyProcessed) {
+              // Adiciona o reconhecimento à lista
+              allRecognitions.push({
+                user: userName,
+                timestamp: timestamp,
+                id: Date.now() + Math.random() // ID único para este reconhecimento
+              });
+              
               recognitionCount++;
               document.getElementById('recognized-count').textContent = recognitionCount;
               
@@ -712,15 +737,15 @@
       const emptyMessage = document.getElementById('empty-message');
       
       // Remove a mensagem vazia se houver reconhecimentos
-      if (recognizedUsers.size > 0 && emptyMessage) {
+      if (allRecognitions.length > 0 && emptyMessage) {
         emptyMessage.remove();
       }
       
       // Limpa a lista atual
       recognitionList.innerHTML = '';
       
-      // Se não houver usuários reconhecidos, mostra mensagem vazia
-      if (recognizedUsers.size === 0) {
+      // Se não houver reconhecimentos, mostra mensagem vazia
+      if (allRecognitions.length === 0) {
         recognitionList.innerHTML = `
           <div class="recognition-item" style="justify-content: center; color: var(--color-text-light);">
             Nenhum aluno reconhecido ainda
@@ -729,15 +754,22 @@
         return;
       }
       
-      // Adiciona cada usuário à lista
-      recognizedUsers.forEach(userName => {
-        const now = new Date();
-        const hours = String(now.getHours()).padStart(2, '0');
-        const minutes = String(now.getMinutes()).padStart(2, '0');
-        const formattedTime = `${hours}:${minutes}`;
+      // Ordena reconhecimentos por timestamp (mais recentes primeiro)
+      const sortedRecognitions = [...allRecognitions].sort((a, b) => b.timestamp - a.timestamp);
+      
+      // Mostra apenas os 10 reconhecimentos mais recentes para não sobrecarregar a interface
+      const recentRecognitions = sortedRecognitions.slice(0, 10);
+      
+      // Adiciona cada reconhecimento à lista
+      recentRecognitions.forEach(recognition => {
+        const date = new Date(recognition.timestamp * 1000);
+        const hours = String(date.getHours()).padStart(2, '0');
+        const minutes = String(date.getMinutes()).padStart(2, '0');
+        const seconds = String(date.getSeconds()).padStart(2, '0');
+        const formattedTime = `${hours}:${minutes}:${seconds}`;
         
         // Cria as iniciais para o avatar
-        const initials = userName.split(' ')
+        const initials = recognition.user.split(' ')
           .map(word => word.charAt(0))
           .join('')
           .substring(0, 2)
@@ -750,7 +782,7 @@
             ${initials}
           </div>
           <div class="user-info">
-            <div class="user-name">${userName}</div>
+            <div class="user-name">${recognition.user}</div>
             <div class="user-time">${formattedTime}</div>
           </div>
           <div class="user-badge">Presente</div>
@@ -758,6 +790,17 @@
         
         recognitionList.appendChild(item);
       });
+      
+      // Se há mais reconhecimentos que não estão sendo mostrados, adiciona indicador
+      if (allRecognitions.length > 10) {
+        const moreItem = document.createElement('div');
+        moreItem.className = 'recognition-item';
+        moreItem.style.justifyContent = 'center';
+        moreItem.style.color = 'var(--color-text-light)';
+        moreItem.style.fontStyle = 'italic';
+        moreItem.innerHTML = `... e mais ${allRecognitions.length - 10} reconhecimentos`;
+        recognitionList.appendChild(moreItem);
+      }
     }
 
     // Verifica os eventos a cada segundo
@@ -769,14 +812,17 @@
     // Inicializa o estado da câmera ao carregar a página
     document.addEventListener('DOMContentLoaded', function() {
       // Limpa as estruturas de dados ao iniciar nova visita à página
-      recognizedUsers.clear();
+      allRecognitions.length = 0; // Limpa o array
       recognitionCount = 0;
       document.getElementById('recognized-count').textContent = "0";
       updateRecognitionList();
       
       const cameraStatus = document.getElementById("cameraStatus");
-      cameraStatus.className = "camera-status success";
-      cameraStatus.innerHTML = '<i class="fas fa-check-circle"></i> Conectado';
+      cameraStatus.className = "camera-status";
+      cameraStatus.innerHTML = '<i class="fas fa-camera"></i> Câmera parada';
+      
+      // Mostra o botão de iniciar câmera por padrão
+      document.getElementById('startCameraBtn').style.display = 'inline-block';
       
       // Atualiza o evento do video
       const videoElement = document.getElementById("realTimeVideo");
@@ -798,16 +844,99 @@
       };
     });
 
-    // Quando o usuário sai da página, libera os recursos da câmera
-    window.addEventListener('beforeunload', function (e) {
-      // Não limpa o registro de presença quando navegamos para outra página
+    // Função para iniciar a câmera
+    function startCamera() {
+      console.log('Iniciando câmera...');
+      
+      // Esconde o placeholder e mostra o vídeo
+      const placeholder = document.getElementById('cameraPlaceholder');
+      const videoElement = document.getElementById('realTimeVideo');
+      const loadingOverlay = document.getElementById('loadingOverlay');
+      
+      placeholder.style.display = 'none';
+      videoElement.style.display = 'block';
+      loadingOverlay.style.display = 'flex';
+      
+      // Carrega o vídeo
+      videoElement.src = "/video_feed_real_time?" + new Date().getTime();
+      
+      // Atualiza o status
+      const cameraStatus = document.getElementById("cameraStatus");
+      cameraStatus.className = "camera-status success";
+      cameraStatus.innerHTML = '<i class="fas fa-check-circle"></i> Conectado';
+      
+      // Mostra/oculta botões apropriados
+      document.getElementById('startCameraBtn').style.display = 'none';
+      document.getElementById('stopCameraBtn').style.display = 'inline-block';
+      document.getElementById('refreshCameraBtn').style.display = 'inline-block';
+    }
+    
+    // Função para parar a câmera
+    function stopCamera() {
+      console.log('Parando câmera...');
+      
+      const videoElement = document.getElementById('realTimeVideo');
+      const placeholder = document.getElementById('cameraPlaceholder');
+      
+      // Para o vídeo
+      if (videoElement.src) {
+        videoElement.src = '';
+        videoElement.srcObject = null;
+      }
+      
+      // Esconde o vídeo e mostra o placeholder
+      videoElement.style.display = 'none';
+      placeholder.style.display = 'flex';
+      
+      // Atualiza o status
+      const cameraStatus = document.getElementById("cameraStatus");
+      cameraStatus.className = "camera-status";
+      cameraStatus.innerHTML = '<i class="fas fa-camera"></i> Câmera parada';
+      
+      // Mostra/oculta botões apropriados
+      document.getElementById('startCameraBtn').style.display = 'inline-block';
+      document.getElementById('stopCameraBtn').style.display = 'none';
+      document.getElementById('refreshCameraBtn').style.display = 'none';
+      
+      // Libera recursos
+      forceReleaseCamera();
+    }
+
+    // Função para liberar recursos da câmera de forma robusta
+    function forceReleaseCamera() {
+      console.log('Liberando recursos da câmera...');
+      
+      // Para o vídeo imediatamente
+      const videoElement = document.getElementById("realTimeVideo");
+      if (videoElement) {
+        videoElement.src = '';
+        videoElement.srcObject = null;
+        videoElement.load(); // Força o reload do elemento
+      }
+      
+      // Para todos os streams de mídia
+      if (videoElement && videoElement.srcObject) {
+        const stream = videoElement.srcObject;
+        if (stream && stream.getTracks) {
+          stream.getTracks().forEach(track => {
+            track.stop();
+            console.log('Track parado:', track.kind);
+          });
+        }
+        videoElement.srcObject = null;
+      }
+      
+      // Envia requisição de liberação
       const requestData = JSON.stringify({
         clearAttendance: false,
-        reloadCache: false // Não recarrega o cache quando apenas navegamos para outra página
+        reloadCache: false
       });
       
+      // Tenta múltiplas formas de enviar a requisição
+      try {
       if (navigator.sendBeacon) {
         navigator.sendBeacon('/release_camera', new Blob([requestData], {type: 'application/json'}));
+          console.log('Liberação enviada via sendBeacon');
       } else {
         // Fallback para navegadores que não suportam sendBeacon
         fetch('/release_camera', {
@@ -817,29 +946,53 @@
             'Content-Type': 'application/json'
           },
           body: requestData
-        });
+          }).catch(error => {
+            console.log('Erro no fallback de liberação:', error);
+          });
+          console.log('Liberação enviada via fetch');
+        }
+      } catch (error) {
+        console.log('Erro ao enviar liberação:', error);
       }
+      
+      // Força a limpeza de variáveis globais
+      if (typeof allRecognitions !== 'undefined') {
+        allRecognitions.length = 0;
+      }
+    }
+
+    // Quando o usuário sai da página, libera os recursos da câmera
+    window.addEventListener('beforeunload', function (e) {
+      forceReleaseCamera();
     });
 
     // Redundância com pagehide para maior confiabilidade (funciona em mais navegadores que beforeunload)
     window.addEventListener('pagehide', function () {
-      const requestData = JSON.stringify({
-        clearAttendance: false,
-        reloadCache: false
-      });
-      
-      if (navigator.sendBeacon) {
-        navigator.sendBeacon('/release_camera', new Blob([requestData], {type: 'application/json'}));
-      } else {
-        fetch('/release_camera', {
-          method: 'POST',
-          keepalive: true,
-          headers: {
-            'Content-Type': 'application/json'
-          },
-          body: requestData
-        });
+      forceReleaseCamera();
+    });
+    
+    // Adiciona listener para visibilitychange (quando a aba fica inativa)
+    document.addEventListener('visibilitychange', function() {
+      if (document.hidden) {
+        console.log('Página ficou inativa, liberando recursos...');
+        forceReleaseCamera();
       }
+    });
+    
+    // Libera câmera quando o usuário navega para outras páginas
+    document.addEventListener('click', function(e) {
+      // Verifica se o clique é em um link que leva para fora da página
+      const target = e.target.closest('a');
+      if (target && target.href && !target.href.includes('real_time')) {
+        console.log('Navegando para fora da página, liberando câmera...');
+        forceReleaseCamera();
+      }
+    });
+    
+    // Libera câmera quando o usuário usa o botão voltar/avançar
+    window.addEventListener('popstate', function() {
+      console.log('Navegação detectada, liberando câmera...');
+      forceReleaseCamera();
     });
 
     // Modificar a função de troca de câmera para liberar recursos antes de trocar
@@ -978,11 +1131,13 @@
 
     // Função para atualizar a câmera e reiniciar o reconhecimento
     function refreshCamera() {
+      console.log('Atualizando câmera...');
+      
       // Primeiro limpa o stream atual e registros de presença
       stopVideoStream();
       
       // Limpa as estruturas de dados de reconhecimento
-      recognizedUsers.clear();
+      allRecognitions.length = 0; // Limpa o array
       recognitionCount = 0;
       document.getElementById('recognized-count').textContent = "0";
       updateRecognitionList();
@@ -1089,7 +1244,7 @@
     }
     // --- FIM: Lógica para o Slider e Botão de Aplicar Zoom ---
 
-    // --- NOVO: Checkbox para ativar/desativar pré-processamento com zoom ---
+    // --- Checkbox para ativar/desativar pré-processamento independente do zoom ---
     const preprocessCheckbox = document.getElementById('preprocessCheckbox');
     if (preprocessCheckbox) {
       preprocessCheckbox.addEventListener('change', function() {
@@ -1101,7 +1256,7 @@
         .then(response => response.json())
         .then(data => {
           if (data.success) {
-            showNotification('Pré-processamento com zoom ' + (data.enabled ? 'ativado' : 'desativado'));
+            showNotification('Pré-processamento de imagem ' + (data.enabled ? 'ativado' : 'desativado'));
           } else {
             showNotification('Erro ao atualizar pré-processamento: ' + (data.message || 'Erro desconhecido'), true);
           }

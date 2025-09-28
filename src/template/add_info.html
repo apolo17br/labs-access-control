@@ -4,6 +4,7 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>Adicionar Informações</title>
+    <link href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.0.0/css/all.min.css" rel="stylesheet">
     <style>
         * {
             margin: 0;
@@ -251,6 +252,57 @@
             z-index: 0;
         }
 
+        .option-buttons {
+            display: flex;
+            gap: 1rem;
+            margin-top: 0.5rem;
+        }
+
+        .option-buttons .btn {
+            flex: 1;
+            padding: 0.8rem 1rem;
+            border-radius: 8px;
+            transition: all 0.3s ease;
+        }
+
+        .option-buttons .btn.active {
+            background: #3498db;
+            color: white;
+            border-color: #3498db;
+        }
+
+        .upload-area {
+            border: 2px dashed #ddd;
+            border-radius: 10px;
+            padding: 2rem;
+            text-align: center;
+            background: #f8f9fa;
+            transition: all 0.3s ease;
+            cursor: pointer;
+        }
+
+        .upload-area:hover {
+            border-color: #3498db;
+            background: #e3f2fd;
+        }
+
+        .upload-area.dragover {
+            border-color: #3498db;
+            background: #e3f2fd;
+            transform: scale(1.02);
+        }
+
+        .action-buttons {
+            display: flex;
+            gap: 1rem;
+            justify-content: center;
+            margin-top: 1rem;
+        }
+
+        .action-buttons .btn {
+            min-width: 150px;
+        }
+
         @media (max-width: 768px) {
             .container {
                 padding: 1.5rem;
@@ -271,6 +323,21 @@
 
             .steps::before {
                 display: none;
+            }
+
+            .option-buttons {
+                flex-direction: column;
+                gap: 0.5rem;
+            }
+
+            .action-buttons {
+                flex-direction: column;
+                align-items: center;
+            }
+
+            .action-buttons .btn {
+                width: 100%;
+                max-width: 300px;
             }
         }
     </style>
@@ -320,18 +387,10 @@
             <div class="form-group">
                 <label for="classes">Laboratórios</label>
                 <select id="classes" name="classes" multiple required>
-                    <option value="">Selecione o Laboratório</option>
-                    <option value="CS">Introdução à Ciência da Computação</option>
-                    <option value="LIA">Laboratório de Inteligência Aplicada</option>
-                    <option value="LEDS">Laboratório de Sistemas Embarcados e Distribuídos</option>
-                    <option value="DS">Ciência de Dados</option>
+                    <option value="">Carregando laboratórios...</option>
                 </select>
             </div>
 
-            <div class="form-group">
-                <label for="password">Senha</label>
-                <input type="password" id="password" name="password" required>
-            </div>
 
             <button type="submit" class="btn">Próximo Passo →</button>
         </form>
@@ -339,14 +398,69 @@
         <!-- Seção da Câmera -->
         <div class="camera-section" id="cameraSection">
             <h2>Captura de Foto</h2>
-            <div class="camera-container">
-                <video id="videoElement" autoplay></video>
-                <img id="capturedImage" alt="Foto capturada">
+            
+            <!-- Opções de Captura -->
+            <div class="capture-options mb-3">
+                <div class="form-group">
+                    <label>Escolha uma opção:</label>
+                    <div class="option-buttons">
+                        <button type="button" id="cameraOption" class="btn btn-outline-primary active" onclick="selectCaptureOption('camera')">
+                            <i class="fas fa-camera"></i> Usar Câmera
+                        </button>
+                        <button type="button" id="uploadOption" class="btn btn-outline-primary" onclick="selectCaptureOption('upload')">
+                            <i class="fas fa-upload"></i> Fazer Upload
+                        </button>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Seleção de Câmera -->
+            <div class="form-group" id="cameraSelection" style="display: block;">
+                <label for="cameraSelect">Câmera</label>
+                <select id="cameraSelect" name="cameraSelect">
+                    <option value="">Carregando câmeras...</option>
+                </select>
+            </div>
+
+            <!-- Container da Câmera -->
+            <div class="camera-container" id="cameraContainer">
+                <video id="videoElement" autoplay style="display: none;"></video>
+                <img id="capturedImage" alt="Foto capturada" style="display: none;">
                 <div id="photoStatus" class="photo-status"></div>
             </div>
-            <button id="captureBtn" class="btn btn-danger">Capturar Foto</button>
-            <button id="retakeBtn" class="btn btn-secondary" style="display: none;">Tirar Nova Foto</button>
-            <button id="nextStepBtn" class="btn" style="display: none;">Próximo Passo →</button>
+
+            <!-- Container de Upload -->
+            <div class="upload-container" id="uploadContainer" style="display: none;">
+                <div class="upload-area" id="uploadArea">
+                    <i class="fas fa-cloud-upload-alt fa-3x mb-3"></i>
+                    <p>Arraste e solte uma imagem aqui ou clique para selecionar</p>
+                    <input type="file" id="fileInput" accept="image/*" style="display: none;">
+                    <button type="button" class="btn btn-outline-secondary" onclick="document.getElementById('fileInput').click()">
+                        Selecionar Arquivo
+                    </button>
+                </div>
+                <div id="uploadPreview" style="display: none;">
+                    <img id="uploadedImage" alt="Imagem carregada" style="max-width: 100%; max-height: 300px; border-radius: 8px;">
+                    <div class="mt-2">
+                        <button type="button" class="btn btn-outline-danger btn-sm" onclick="clearUpload()">
+                            <i class="fas fa-times"></i> Remover
+                        </button>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Botões de Ação -->
+            <div class="action-buttons">
+                <button id="captureBtn" class="btn btn-danger" style="display: none;">
+                    <i class="fas fa-camera"></i> Capturar Foto
+                </button>
+                <button id="retakeBtn" class="btn btn-secondary" style="display: none;">
+                    <i class="fas fa-redo"></i> Tirar Nova Foto
+                </button>
+                <button id="nextStepBtn" class="btn" style="display: none;">
+                    <i class="fas fa-arrow-right"></i> Próximo Passo →
+                </button>
+            </div>
         </div>
 
         <div class="loading" id="formLoading">
@@ -357,6 +471,41 @@
 
     <script>
         let stream = null;
+        let currentCaptureMode = 'camera';
+        let selectedFile = null;
+        let cameras = [];
+
+        // Carregar laboratórios do Firebase
+        function loadLaboratories() {
+            const classesSelect = document.getElementById('classes');
+            
+            fetch('/api/laboratories')
+                .then(response => response.json())
+                .then(data => {
+                    if (data.success) {
+                        classesSelect.innerHTML = '<option value="">Selecione o Laboratório</option>';
+                        data.laboratories.forEach(lab => {
+                            const option = document.createElement('option');
+                            option.value = lab.code;
+                            option.textContent = lab.name;
+                            classesSelect.appendChild(option);
+                        });
+                    } else {
+                        classesSelect.innerHTML = '<option value="">Erro ao carregar laboratórios</option>';
+                        console.error('Erro ao carregar laboratórios:', data.message);
+                    }
+                })
+                .catch(error => {
+                    console.error('Erro ao carregar laboratórios:', error);
+                    classesSelect.innerHTML = '<option value="">Erro ao carregar laboratórios</option>';
+                });
+        }
+
+        // Carregar laboratórios quando a página carregar
+        document.addEventListener('DOMContentLoaded', function() {
+            loadLaboratories();
+        });
+        
         const video = document.getElementById('videoElement');
         const captureBtn = document.getElementById('captureBtn');
         const retakeBtn = document.getElementById('retakeBtn');
@@ -366,26 +515,278 @@
         const infoForm = document.getElementById('infoForm');
         const cameraSection = document.getElementById('cameraSection');
         const formLoading = document.getElementById('formLoading');
+        const cameraSelect = document.getElementById('cameraSelect');
+        const fileInput = document.getElementById('fileInput');
+        const uploadArea = document.getElementById('uploadArea');
+        const uploadPreview = document.getElementById('uploadPreview');
+        const uploadedImage = document.getElementById('uploadedImage');
 
         // Elementos dos passos
         const step1 = document.getElementById('step1');
         const step2 = document.getElementById('step2');
         const step3 = document.getElementById('step3');
 
+        // Carrega câmeras disponíveis
+        async function loadCameras() {
+            try {
+                console.log('Carregando câmeras disponíveis...');
+                const response = await fetch('/tests/cameras');
+                const data = await response.json();
+                
+                if (data.success) {
+                    cameras = data.cameras;
+                    console.log('Câmeras carregadas do backend:', cameras);
+                    
+                    // Adiciona câmeras detectadas pelo navegador como fallback
+                    await addBrowserDetectedCameras();
+                    
+                    cameraSelect.innerHTML = '<option value="">Selecione uma câmera...</option>';
+                    
+                    cameras.forEach(camera => {
+                        const optionText = camera.available 
+                            ? `${camera.name} (${camera.resolution})` 
+                            : `${camera.name} (Indisponível)`;
+                        
+                        const option = new Option(optionText, camera.id);
+                        
+                        if (!camera.available) {
+                            option.disabled = true;
+                            option.style.color = '#999';
+                        }
+                        
+                        cameraSelect.add(option);
+                    });
+                    
+                    console.log(`Total de câmeras carregadas: ${cameras.length}`);
+                } else {
+                    console.error('Erro ao carregar câmeras do backend:', data.message);
+                    // Fallback: tenta detectar câmeras usando API do navegador
+                    await addBrowserDetectedCameras();
+                    populateCameraSelect();
+                }
+            } catch (error) {
+                console.error('Erro ao carregar câmeras:', error);
+                // Fallback: tenta detectar câmeras usando API do navegador
+                await addBrowserDetectedCameras();
+                populateCameraSelect();
+            }
+        }
+
+        // Adiciona câmeras detectadas pelo navegador
+        async function addBrowserDetectedCameras() {
+            try {
+                // Solicita permissão para acessar dispositivos
+                await navigator.mediaDevices.getUserMedia({ video: true });
+                
+                const devices = await navigator.mediaDevices.enumerateDevices();
+                const videoDevices = devices.filter(device => device.kind === 'videoinput');
+                
+                console.log('Dispositivos de vídeo detectados pelo navegador:', videoDevices);
+                
+                // Adiciona câmeras detectadas pelo navegador se não existirem no backend
+                videoDevices.forEach((device, index) => {
+                    const existingCamera = cameras.find(cam => cam.id === `browser_${device.deviceId}`);
+                    if (!existingCamera) {
+                        const cameraName = device.label || `Câmera ${index + 1}`;
+                        cameras.push({
+                            id: `browser_${device.deviceId}`,
+                            index: index,
+                            name: cameraName,
+                            type: index === 0 ? 'integrated' : 'usb',
+                            model: 'Browser Detected',
+                            resolution: '640x480',
+                            fps: '30',
+                            available: true,
+                            deviceId: device.deviceId
+                        });
+                    }
+                });
+                
+                console.log('Câmeras após detecção do navegador:', cameras);
+            } catch (error) {
+                console.log('Não foi possível detectar câmeras via navegador:', error);
+            }
+        }
+
+        // Popula o select de câmeras
+        function populateCameraSelect() {
+            cameraSelect.innerHTML = '<option value="">Selecione uma câmera...</option>';
+            
+            cameras.forEach(camera => {
+                const optionText = camera.available 
+                    ? `${camera.name} (${camera.resolution})` 
+                    : `${camera.name} (Indisponível)`;
+                
+                const option = new Option(optionText, camera.id);
+                
+                if (!camera.available) {
+                    option.disabled = true;
+                    option.style.color = '#999';
+                }
+                
+                cameraSelect.add(option);
+            });
+        }
+
+        // Seleciona modo de captura
+        function selectCaptureOption(mode) {
+            currentCaptureMode = mode;
+            
+            // Reseta estado anterior
+            resetCaptureState();
+            
+            // Atualiza botões
+            document.getElementById('cameraOption').classList.toggle('active', mode === 'camera');
+            document.getElementById('uploadOption').classList.toggle('active', mode === 'upload');
+            
+            // Mostra/esconde containers
+            const cameraContainer = document.getElementById('cameraContainer');
+            const uploadContainer = document.getElementById('uploadContainer');
+            const cameraSelection = document.getElementById('cameraSelection');
+            
+            if (mode === 'camera') {
+                cameraContainer.style.display = 'block';
+                uploadContainer.style.display = 'none';
+                cameraSelection.style.display = 'block';
+            } else {
+                cameraContainer.style.display = 'none';
+                uploadContainer.style.display = 'block';
+                cameraSelection.style.display = 'none';
+            }
+        }
+
         // Inicializa a câmera
         async function initCamera() {
+            const cameraId = cameraSelect.value;
+            if (!cameraId) {
+                photoStatus.textContent = 'Por favor, selecione uma câmera primeiro.';
+                photoStatus.className = 'photo-status error';
+                return;
+            }
+
             try {
-                stream = await navigator.mediaDevices.getUserMedia({ video: true });
+                // Para stream anterior se existir
+                if (stream) {
+                    stream.getTracks().forEach(track => track.stop());
+                    stream = null;
+                }
+
+                // Encontra a câmera selecionada na lista
+                const selectedCamera = cameras.find(cam => cam.id === cameraId);
+                if (!selectedCamera) {
+                    throw new Error('Câmera selecionada não encontrada');
+                }
+
+                console.log('Inicializando câmera:', selectedCamera);
+
+                let constraints = { video: true };
+                
+                // Mapeia o ID da câmera para constraints baseado no tipo
+                if (cameraId === 'ip') {
+                    // Para câmera IP, usa constraints genéricos
+                    constraints = { 
+                        video: { 
+                            width: { ideal: 640 },
+                            height: { ideal: 480 }
+                        } 
+                    };
+                } else if (selectedCamera.deviceId) {
+                    // Para câmeras detectadas pelo navegador, usa deviceId
+                    constraints = { 
+                        video: { 
+                            deviceId: { exact: selectedCamera.deviceId },
+                            width: { ideal: 640 },
+                            height: { ideal: 480 }
+                        } 
+                    };
+                } else if (selectedCamera.index >= 0) {
+                    // Para câmeras físicas do backend, usa o índice diretamente
+                    constraints = { 
+                        video: { 
+                            deviceId: { exact: selectedCamera.index },
+                            width: { ideal: 640 },
+                            height: { ideal: 480 }
+                        } 
+                    };
+                } else {
+                    // Fallback para constraints genéricos
+                    constraints = { 
+                        video: { 
+                            width: { ideal: 640 },
+                            height: { ideal: 480 }
+                        } 
+                    };
+                }
+
+                console.log('Tentando acessar câmera com constraints:', constraints);
+
+                // Tenta acessar a câmera
+                stream = await navigator.mediaDevices.getUserMedia(constraints);
                 video.srcObject = stream;
+                video.style.display = 'block';
+                capturedImage.style.display = 'none';
+                
+                photoStatus.textContent = `${selectedCamera.name} inicializada com sucesso!`;
+                photoStatus.className = 'photo-status success';
+                
+                // Mostra botão de captura
+                captureBtn.style.display = 'block';
+                retakeBtn.style.display = 'none';
+                nextStepBtn.style.display = 'none';
+                
+                console.log('Câmera inicializada com sucesso:', selectedCamera.name);
+                
             } catch (err) {
                 console.error('Erro ao acessar a câmera:', err);
-                photoStatus.textContent = 'Erro ao acessar a câmera. Por favor, verifique as permissões.';
+                let errorMessage = 'Erro ao acessar a câmera. ';
+                
+                if (err.name === 'OverconstrainedError') {
+                    errorMessage += 'A câmera selecionada não suporta as configurações solicitadas. Tente outra câmera.';
+                } else if (err.name === 'NotAllowedError') {
+                    errorMessage += 'Permissão negada. Por favor, permita o acesso à câmera.';
+                } else if (err.name === 'NotFoundError') {
+                    errorMessage += 'Câmera não encontrada. Verifique se a câmera está conectada.';
+                } else if (err.name === 'NotReadableError') {
+                    errorMessage += 'Câmera está sendo usada por outro aplicativo. Feche outros programas que possam estar usando a câmera.';
+                } else {
+                    errorMessage += `Erro: ${err.message}. Verifique as permissões e tente outra câmera.`;
+                }
+                
+                photoStatus.textContent = errorMessage;
                 photoStatus.className = 'photo-status error';
+                
+                // Tenta fallback com constraints mais simples
+                if (err.name === 'OverconstrainedError') {
+                    console.log('Tentando fallback com constraints simples...');
+                    try {
+                        stream = await navigator.mediaDevices.getUserMedia({ video: true });
+                        video.srcObject = stream;
+                        video.style.display = 'block';
+                        capturedImage.style.display = 'none';
+                        
+                        photoStatus.textContent = 'Câmera inicializada com configurações básicas!';
+                        photoStatus.className = 'photo-status success';
+                        
+                        captureBtn.style.display = 'block';
+                        retakeBtn.style.display = 'none';
+                        nextStepBtn.style.display = 'none';
+                        
+                        console.log('Fallback bem-sucedido com constraints simples');
+                    } catch (fallbackErr) {
+                        console.error('Fallback também falhou:', fallbackErr);
+                    }
+                }
             }
         }
 
         // Captura a foto
         function capturePhoto() {
+            if (!stream) {
+                photoStatus.textContent = 'Câmera não inicializada.';
+                photoStatus.className = 'photo-status error';
+                return;
+            }
+
             const canvas = document.createElement('canvas');
             canvas.width = video.videoWidth;
             canvas.height = video.videoHeight;
@@ -435,12 +836,154 @@
             photoStatus.className = 'photo-status';
         }
 
+        // Configura drag and drop para upload
+        function setupDragAndDrop() {
+            uploadArea.addEventListener('dragover', (e) => {
+                e.preventDefault();
+                uploadArea.classList.add('dragover');
+            });
+
+            uploadArea.addEventListener('dragleave', () => {
+                uploadArea.classList.remove('dragover');
+            });
+
+            uploadArea.addEventListener('drop', (e) => {
+                e.preventDefault();
+                uploadArea.classList.remove('dragover');
+                
+                const files = e.dataTransfer.files;
+                if (files.length > 0) {
+                    handleFileSelect(files[0]);
+                }
+            });
+
+            uploadArea.addEventListener('click', () => {
+                fileInput.click();
+            });
+
+            fileInput.addEventListener('change', (e) => {
+                if (e.target.files.length > 0) {
+                    handleFileSelect(e.target.files[0]);
+                }
+            });
+        }
+
+        // Processa arquivo selecionado
+        function handleFileSelect(file) {
+            if (!file.type.startsWith('image/')) {
+                photoStatus.textContent = 'Por favor, selecione apenas arquivos de imagem.';
+                photoStatus.className = 'photo-status error';
+                return;
+            }
+
+            selectedFile = file;
+            
+            const reader = new FileReader();
+            reader.onload = (e) => {
+                uploadedImage.src = e.target.result;
+                uploadArea.style.display = 'none';
+                uploadPreview.style.display = 'block';
+                nextStepBtn.style.display = 'block';
+                
+                photoStatus.textContent = 'Imagem carregada com sucesso!';
+                photoStatus.className = 'photo-status success';
+            };
+            reader.readAsDataURL(file);
+        }
+
+        // Limpa upload
+        function clearUpload() {
+            selectedFile = null;
+            uploadArea.style.display = 'block';
+            uploadPreview.style.display = 'none';
+            nextStepBtn.style.display = 'none';
+            fileInput.value = '';
+            
+            photoStatus.textContent = '';
+            photoStatus.className = 'photo-status';
+        }
+
+        // Libera recursos da câmera
+        function releaseCameraResources() {
+            if (stream) {
+                stream.getTracks().forEach(track => {
+                    track.stop();
+                    console.log('Track liberado:', track.kind);
+                });
+                stream = null;
+            }
+            
+            if (video.srcObject) {
+                video.srcObject = null;
+            }
+        }
+
+        // Limpa tudo quando muda de modo
+        function resetCaptureState() {
+            releaseCameraResources();
+            clearUpload();
+            
+            // Esconde todos os botões
+            captureBtn.style.display = 'none';
+            retakeBtn.style.display = 'none';
+            nextStepBtn.style.display = 'none';
+            
+            // Esconde elementos de visualização
+            video.style.display = 'none';
+            capturedImage.style.display = 'none';
+            
+            // Limpa status
+            photoStatus.textContent = '';
+            photoStatus.className = 'photo-status';
+        }
+
         // Processa o cadastro final
         async function processRegistration() {
-            const formData = new FormData(infoForm);
+            let formData = new FormData(infoForm);
             
             try {
                 formLoading.classList.add('active');
+                
+                // Adiciona a imagem ao FormData
+                if (currentCaptureMode === 'camera') {
+                    // Para captura da câmera, usa a imagem capturada
+                    if (capturedImage.style.display === 'block') {
+                        const canvas = document.createElement('canvas');
+                        const ctx = canvas.getContext('2d');
+                        canvas.width = capturedImage.naturalWidth;
+                        canvas.height = capturedImage.naturalHeight;
+                        ctx.drawImage(capturedImage, 0, 0);
+                        
+                        canvas.toBlob((blob) => {
+                            formData.append('file', blob, 'capture.png');
+                            submitForm(formData);
+                        }, 'image/png');
+                        return;
+                    } else {
+                        throw new Error('Por favor, capture uma foto primeiro.');
+                    }
+                } else {
+                    // Para upload, usa o arquivo selecionado
+                    if (selectedFile) {
+                        formData.append('file', selectedFile);
+                    } else {
+                        throw new Error('Por favor, selecione uma imagem primeiro.');
+                    }
+                }
+                
+                await submitForm(formData);
+                
+            } catch (err) {
+                console.error('Erro:', err);
+                photoStatus.textContent = err.message || 'Erro ao processar cadastro. Tente novamente.';
+                photoStatus.className = 'photo-status error';
+                formLoading.classList.remove('active');
+            }
+        }
+
+        // Submete o formulário
+        async function submitForm(formData) {
+            try {
                 const response = await fetch('/submit_info', {
                     method: 'POST',
                     body: formData
@@ -465,6 +1008,7 @@
         captureBtn.addEventListener('click', capturePhoto);
         retakeBtn.addEventListener('click', retakePhoto);
         nextStepBtn.addEventListener('click', processRegistration);
+        cameraSelect.addEventListener('change', initCamera);
 
         // Validação do formulário
         infoForm.addEventListener('submit', function(e) {
@@ -479,12 +1023,27 @@
             step1.classList.add('completed');
             step2.classList.add('active');
             
-            // Inicializa a câmera
-            initCamera();
+            // Carrega câmeras e configura drag and drop
+            loadCameras();
+            setupDragAndDrop();
         });
 
-        // Inicializa a câmera quando a página carregar
-        // initCamera();
+        // Inicializa quando a página carrega
+        document.addEventListener('DOMContentLoaded', function() {
+            setupDragAndDrop();
+        });
+
+        // Libera recursos quando a página é fechada ou recarregada
+        window.addEventListener('beforeunload', function() {
+            releaseCameraResources();
+        });
+
+        // Libera recursos quando o usuário sai da seção de câmera
+        document.addEventListener('visibilitychange', function() {
+            if (document.hidden) {
+                releaseCameraResources();
+            }
+        });
     </script>
 </body>
 </html>

@@ -600,6 +600,33 @@
                             </div>
                         </div>
                         
+                        <div class="row">
+                            <div class="col-md-6">
+                                <div class="mb-3">
+                                    <label for="preprocessImage" class="form-label">
+                                        <i class="fas fa-magic"></i> Pré-processamento de Imagem
+                                    </label>
+                                    <div class="form-check">
+                                        <input class="form-check-input" type="checkbox" id="preprocessImage">
+                                        <label class="form-check-label" for="preprocessImage">
+                                            Ativar pré-processamento
+                                        </label>
+                                    </div>
+                                    <div class="form-text">Aplica filtros de nitidez e correção de iluminação para melhorar a qualidade do reconhecimento</div>
+                                </div>
+                            </div>
+                            <div class="col-md-6">
+                                <div class="mb-3">
+                                    <label for="zoomFactor" class="form-label">
+                                        <i class="fas fa-search"></i> Fator de Zoom
+                                    </label>
+                                    <input type="number" class="form-control" id="zoomFactor" 
+                                           value="1.0" min="1.0" max="10.0" step="0.1">
+                                    <div class="form-text">Fator de zoom para a captura (1.0 = sem zoom)</div>
+                                </div>
+                            </div>
+                        </div>
+                        
                         <div class="mb-3">
                             <label for="notes" class="form-label">
                                 <i class="fas fa-sticky-note"></i> Observações
@@ -811,18 +838,72 @@
         let cameraPreviewInterval = null;
         let continuousCaptureInterval = null;
         
+        // Variáveis para captura contínua
+        let continuousCaptureActive = false;
+        let continuousCaptureCount = 0;
+        
+        // Cache para progresso da sessão
+        let progressUpdateInProgress = false;
+        let lastProgressUpdate = 0;
+        
+        // Variáveis para controle da câmera WebRTC
+        let localStream = null;
+        let videoElement = null;
+        
         // Carrega usuários e câmeras quando o modal é aberto
         document.getElementById('captureModal').addEventListener('show.bs.modal', function () {
             loadUsers();
             loadCameras();
+            
+            // Adiciona event listeners para zoom e pré-processamento
+            const zoomFactorInput = document.getElementById('zoomFactor');
+            const preprocessCheckbox = document.getElementById('preprocessImage');
+            
+            if (zoomFactorInput) {
+                zoomFactorInput.addEventListener('input', function() {
+                    // A pré-visualização será atualizada automaticamente no próximo frame
+                    console.log('Zoom alterado para:', this.value);
+                });
+            }
+            
+            if (preprocessCheckbox) {
+                preprocessCheckbox.addEventListener('change', function() {
+                    // A pré-visualização será atualizada automaticamente no próximo frame
+                    console.log('Pré-processamento alterado para:', this.checked);
+                });
+            }
+            
+            // Inicializa automaticamente a primeira câmera disponível após carregar
+            setTimeout(() => {
+                const cameraSelect = document.getElementById('cameraSelect');
+                if (cameraSelect && cameraSelect.options.length > 1) {
+                    // Seleciona a primeira câmera disponível
+                    for (let i = 1; i < cameraSelect.options.length; i++) {
+                        if (!cameraSelect.options[i].disabled) {
+                            cameraSelect.value = cameraSelect.options[i].value;
+                            console.log('Câmera selecionada automaticamente:', cameraSelect.options[i].value);
+                            switchCamera();
+                            break;
+                        }
+                    }
+                }
+            }, 1000); // Aguarda 1 segundo para garantir que as câmeras foram carregadas
         });
         
         // Para a pré-visualização quando o modal é fechado
         document.getElementById('captureModal').addEventListener('hidden.bs.modal', function () {
-            stopCameraPreview();
-            stopContinuousCapture();
+            console.log('🔍 Modal fechado - verificando se deve parar captura contínua');
+            
+            // Só para a captura contínua se não estiver ativa
+            if (!continuousCaptureActive) {
+                console.log('🛑 Parando pré-visualização (captura contínua não ativa)');
+                stopCameraPreview();
+            } else {
+                console.log('✅ Mantendo captura contínua ativa');
+            }
             
             // Libera recursos da câmera quando modal é fechado
+            console.log('🔄 Enviando requisição para liberar recursos da câmera...');
             fetch('/tests/release_camera', {
                 method: 'POST',
                 headers: {
@@ -830,16 +911,22 @@
                 },
                 body: JSON.stringify({})
             })
-            .then(response => response.json())
+            .then(response => {
+                console.log('📥 Resposta da liberação de recursos:', response.status);
+                if (!response.ok) {
+                    throw new Error(`HTTP ${response.status}: ${response.statusText}`);
+                }
+                return response.json();
+            })
             .then(data => {
                 if (data.success) {
-                    console.log('Recursos da câmera liberados');
+                    console.log('✅ Recursos da câmera liberados com sucesso');
                 } else {
-                    console.error('Erro ao liberar recursos da câmera:', data.message);
+                    console.error('❌ Erro ao liberar recursos da câmera:', data.message);
                 }
             })
             .catch(error => {
-                console.error('Erro ao liberar recursos da câmera:', error);
+                console.error('❌ Erro ao liberar recursos da câmera:', error);
             });
         });
         
@@ -880,6 +967,9 @@
             console.log('DOM carregado, inicializando...');
             updateProgressBar();
             checkAndFinalizeSession();
+            
+            // Atualiza progresso da sessão ao carregar a página
+            updateSessionProgress();
             
             // Aguarda um pouco para garantir que todos os elementos estejam carregados
             setTimeout(() => {
@@ -1183,6 +1273,9 @@
             fetch('/tests/cameras')
                 .then(response => {
                     console.log('Resposta câmeras recebida:', response.status);
+                    if (!response.ok) {
+                        throw new Error(`HTTP ${response.status}: ${response.statusText}`);
+                    }
                     return response.json();
                 })
                 .then(data => {
@@ -1195,191 +1288,590 @@
                         // Limpa opções existentes
                         cameraSelect.innerHTML = '<option value="">Selecione uma câmera...</option>';
                         
-                        // Adiciona câmeras disponíveis
-                        cameras.forEach(camera => {
-                            const option = new Option(
-                                camera.available ? camera.name : `${camera.name} (Indisponível)`, 
-                                camera.id
-                            );
+                        if (cameras && cameras.length > 0) {
+                            // Adiciona câmeras disponíveis
+                            cameras.forEach(camera => {
+                                const option = new Option(
+                                    camera.available ? camera.name : `${camera.name} (Indisponível)`, 
+                                    camera.id
+                                );
+                                
+                                // Desabilita câmeras indisponíveis
+                                if (!camera.available) {
+                                    option.disabled = true;
+                                    option.style.color = '#999';
+                                }
+                                
+                                cameraSelect.add(option);
+                            });
                             
-                            // Desabilita câmeras indisponíveis
-                            if (!camera.available) {
-                                option.disabled = true;
-                                option.style.color = '#999';
-                            }
-                            
-                            cameraSelect.add(option);
-                        });
-                        
-                        console.log('Câmeras adicionadas ao dropdown');
+                            console.log('Câmeras adicionadas ao dropdown');
+                        } else {
+                            console.log('Nenhuma câmera detectada');
+                            cameraSelect.innerHTML = '<option value="">Nenhuma câmera detectada</option>';
+                        }
                     } else {
                         console.error('Erro na resposta câmeras:', data.message);
+                        const cameraSelect = document.getElementById('cameraSelect');
+                        cameraSelect.innerHTML = '<option value="">Erro ao carregar câmeras</option>';
                     }
                 })
                 .catch(error => {
                     console.error('Erro ao carregar câmeras:', error);
+                    const cameraSelect = document.getElementById('cameraSelect');
+                    cameraSelect.innerHTML = '<option value="">Erro ao carregar câmeras</option>';
                 });
         }
         
         function switchCamera() {
             const cameraId = document.getElementById('cameraSelect').value;
+            console.log('=== TROCANDO CÂMERA ===');
+            console.log('🔍 Câmera selecionada:', cameraId);
+            
             if (!cameraId) {
+                console.log('❌ Nenhuma câmera selecionada, parando pré-visualização');
                 stopCameraPreview();
                 return;
             }
             
-            // Mapeia o ID da câmera para o tipo do camera_manager
-            let cameraType = 'local';
-            if (cameraId === 'ip') {
-                cameraType = 'ip';
-            } else if (cameraId.startsWith('usb_')) {
-                cameraType = cameraId; // Usa o ID específico da câmera USB
-            }
+            console.log('🛑 Parando pré-visualização atual...');
             
-            // Mostra loading
-            const cameraSelect = document.getElementById('cameraSelect');
-            const originalValue = cameraSelect.value;
-            cameraSelect.disabled = true;
-            cameraSelect.innerHTML = '<option value="">Conectando...</option>';
+            // Para completamente a pré-visualização atual
+            stopCameraPreview();
             
-            // Troca a câmera no backend
-            fetch('/tests/switch_camera', {
-                method: 'POST',
-                headers: {
-                    'Content-Type': 'application/json',
-                },
-                body: JSON.stringify({
-                    camera_id: cameraId,
-                    camera_type: cameraType
-                })
-            })
-            .then(response => response.json())
-            .then(data => {
-                if (data.success) {
-                    console.log('Câmera alterada para:', data.camera_type);
-                    
-                    // Se foi fallback, mostra aviso
-                    if (data.fallback) {
-                        alert(`⚠️ ${data.message}\n\nErro original: ${data.original_error}`);
-                    }
-                    
-                    startCameraPreview();
-                } else {
-                    console.error('Erro ao trocar câmera:', data.message);
-                    alert('❌ Erro ao trocar câmera:\n\n' + data.message);
-                }
-            })
-            .catch(error => {
-                console.error('Erro ao trocar câmera:', error);
-                alert('❌ Erro de conexão ao trocar câmera:\n\n' + error.message);
-            })
-            .finally(() => {
-                // Restaura o select
-                cameraSelect.disabled = false;
-                cameraSelect.innerHTML = '<option value="">Selecione uma câmera...</option>';
-                
-                // Adiciona câmeras disponíveis
-                cameras.forEach(camera => {
-                    if (camera.available) {
-                        const option = new Option(camera.name, camera.id);
-                        if (camera.id === originalValue) {
-                            option.selected = true;
-                        }
-                        cameraSelect.add(option);
-                    }
-                });
-            });
+            // Aguarda um momento para garantir que todos os recursos foram liberados
+            setTimeout(() => {
+                console.log('⏰ Aguardando liberação de recursos...');
+                console.log('🚀 Iniciando nova câmera após liberação...');
+                startCameraPreview();
+            }, 1000); // Aumentado para 1 segundo para garantir liberação completa
         }
         
         function startCameraPreview() {
+            // Verifica se já está rodando para evitar múltiplas inicializações
+            if (localStream) {
+                console.log('Pré-visualização já está ativa, ignorando nova inicialização');
+                return;
+            }
+            
             stopCameraPreview(); // Para qualquer preview anterior
             
             const previewImg = document.getElementById('cameraPreview');
             const placeholder = document.getElementById('cameraPreviewPlaceholder');
             
-            // Mostra a imagem e esconde o placeholder
-            previewImg.style.display = 'block';
+            if (!previewImg || !placeholder) {
+                console.error('Elementos de pré-visualização não encontrados');
+                return;
+            }
+            
+            console.log('=== INICIANDO PRÉ-VISUALIZAÇÃO ===');
+            
+            // Esconde o placeholder
             placeholder.style.display = 'none';
             
-            let errorCount = 0;
-            const maxErrors = 5;
+            // Obtém a câmera selecionada
+            const cameraId = document.getElementById('cameraSelect').value;
+            console.log('🔍 Câmera selecionada no dropdown:', cameraId);
             
-            // Atualiza a imagem a cada 100ms
-            cameraPreviewInterval = setInterval(() => {
-                const timestamp = new Date().getTime();
-                previewImg.src = `/tests/camera_feed?t=${timestamp}`;
+            // Lista todas as câmeras disponíveis primeiro
+            navigator.mediaDevices.enumerateDevices()
+            .then(devices => {
+                console.log('📱 Todas as câmeras disponíveis:');
+                const videoDevices = devices.filter(device => device.kind === 'videoinput');
+                videoDevices.forEach((device, index) => {
+                    console.log(`  ${index}: ${device.label || 'Câmera sem nome'} (ID: ${device.deviceId})`);
+                });
                 
-                // Trata erros de carregamento da imagem
-                previewImg.onerror = function() {
-                    errorCount++;
-                    console.log(`Erro no feed da câmera (${errorCount}/${maxErrors})`);
-                    
-                    if (errorCount >= maxErrors) {
-                        console.error('Muitos erros no feed da câmera, parando pré-visualização');
-                        stopCameraPreview();
-                        alert('❌ Erro na pré-visualização da câmera. Verifique se a câmera está funcionando.');
+                // Mapeia o ID da câmera para o deviceId correto
+                let targetDeviceId = null;
+                let targetDeviceIndex = null;
+                
+                if (cameraId && cameraId !== 'ip') {
+                    if (cameraId.startsWith('camera_')) {
+                        const cameraIndex = parseInt(cameraId.split('_')[1]);
+                        console.log(`🎯 Tentando usar câmera no índice: ${cameraIndex}`);
+                        
+                        if (cameraIndex < videoDevices.length) {
+                            targetDeviceId = videoDevices[cameraIndex].deviceId;
+                            targetDeviceIndex = cameraIndex;
+                            console.log(`✅ Câmera encontrada: ${videoDevices[cameraIndex].label} (ID: ${targetDeviceId})`);
+                        } else {
+                            console.log(`❌ Índice ${cameraIndex} não existe. Total de câmeras: ${videoDevices.length}`);
+                        }
                     }
+                }
+                
+                // Configuração de vídeo baseada na câmera selecionada
+                const videoConstraints = {
+                    width: { ideal: 640, max: 1280 },
+                    height: { ideal: 480, max: 720 },
+                    audio: false
                 };
                 
-                // Reset contador de erros quando imagem carrega com sucesso
-                previewImg.onload = function() {
-                    errorCount = 0;
+                // Se há um deviceId específico, usa ele
+                if (targetDeviceId) {
+                    videoConstraints.deviceId = { exact: targetDeviceId };
+                    console.log(`🎥 Usando deviceId específico: ${targetDeviceId}`);
+                } else if (cameraId === 'ip') {
+                    // Para câmera IP, usa facingMode para câmera traseira (se disponível)
+                    videoConstraints.facingMode = { ideal: 'environment' };
+                    console.log('🌐 Usando facingMode environment para câmera IP');
+                } else {
+                    // Câmera padrão (frontal)
+                    videoConstraints.facingMode = { ideal: 'user' };
+                    console.log('👤 Usando facingMode user para câmera padrão');
+                }
+                
+                console.log('⚙️ Configuração final de vídeo:', videoConstraints);
+                
+                // Chama a função de tentativa com as configurações
+                tryGetUserMediaWithFallback(videoConstraints, targetDeviceIndex);
+            })
+            .catch(error => {
+                console.error('❌ Erro ao enumerar dispositivos:', error);
+                // Fallback: tenta com configuração básica
+                const basicConstraints = {
+                    width: { ideal: 640 },
+                    height: { ideal: 480 },
+                    audio: false
                 };
-            }, 100);
+                tryGetUserMediaWithFallback(basicConstraints, null);
+            });
         }
         
-        function stopCameraPreview() {
-            if (cameraPreviewInterval) {
-                clearInterval(cameraPreviewInterval);
-                cameraPreviewInterval = null;
-            }
+        function tryGetUserMediaWithFallback(videoConstraints, deviceIndex) {
+            console.log('🚀 Iniciando tentativa de acesso à câmera...');
+            console.log('📋 Configurações recebidas:', videoConstraints);
+            console.log('🔢 Índice do dispositivo:', deviceIndex);
             
             const previewImg = document.getElementById('cameraPreview');
             const placeholder = document.getElementById('cameraPreviewPlaceholder');
             
-            // Esconde a imagem e mostra o placeholder
-            previewImg.style.display = 'none';
-            placeholder.style.display = 'block';
+            // Função para tentar acessar a câmera com fallback
+            const tryGetUserMedia = (constraints, attempt = 1) => {
+                console.log(`🔄 Tentativa ${attempt} com restrições:`, constraints);
+                
+                navigator.mediaDevices.getUserMedia({ video: constraints })
+                .then(stream => {
+                    console.log('Acesso à câmera concedido');
+                    localStream = stream;
+                    
+                    // Cria um canvas para capturar frames do stream
+                    const canvas = document.createElement('canvas');
+                    const ctx = canvas.getContext('2d');
+                    canvas.width = 640;
+                    canvas.height = 480;
+                    
+                    // Cria um elemento de vídeo temporário para o stream
+                    const tempVideo = document.createElement('video');
+                    tempVideo.srcObject = stream;
+                    tempVideo.autoplay = true;
+                    tempVideo.muted = true;
+                    tempVideo.playsInline = true;
+                    
+                    tempVideo.onloadedmetadata = function() {
+                        console.log('Vídeo carregado com sucesso');
+                        
+                        // Função para capturar frames e exibir na imagem
+                        const captureFrame = () => {
+                            if (localStream && tempVideo.videoWidth > 0) {
+                                ctx.drawImage(tempVideo, 0, 0, canvas.width, canvas.height);
+                                previewImg.src = canvas.toDataURL('image/jpeg', 0.8);
+                                previewImg.style.display = 'block';
+                                
+                                // Continua capturando frames
+                                requestAnimationFrame(captureFrame);
+                            }
+                        };
+                        
+                        // Inicia a captura de frames
+                        captureFrame();
+                    };
+                    
+                    tempVideo.play().catch(e => console.log('Erro ao reproduzir vídeo:', e));
+                })
+                .catch(error => {
+                    console.error(`Erro na tentativa ${attempt}:`, error);
+                    
+                    // Sistema de fallback progressivo
+                    if (attempt === 1) {
+                        // Tentativa 2: Remove deviceId e usa apenas facingMode
+                        console.log('Tentando fallback sem deviceId...');
+                        const fallbackConstraints = {
+                            width: { ideal: 640 },
+                            height: { ideal: 480 },
+                            audio: false
+                        };
+                        
+                        if (cameraId === 'ip') {
+                            fallbackConstraints.facingMode = { ideal: 'environment' };
+                        } else {
+                            fallbackConstraints.facingMode = { ideal: 'user' };
+                        }
+                        
+                        tryGetUserMedia(fallbackConstraints, 2);
+                    } else if (attempt === 2) {
+                        // Tentativa 3: Apenas restrições básicas
+                        console.log('Tentando fallback com restrições mínimas...');
+                        const minimalConstraints = {
+                            width: { ideal: 320 },
+                            height: { ideal: 240 },
+                            audio: false
+                        };
+                        
+                        tryGetUserMedia(minimalConstraints, 3);
+                    } else {
+                        // Falha final: Mostra erro
+                        console.error('Todas as tentativas falharam');
+                        
+                        // Mostra placeholder com mensagem de erro
+                        placeholder.innerHTML = `
+                            <i class="fas fa-exclamation-triangle fa-3x text-danger mb-3"></i>
+                            <p class="text-danger">Erro ao acessar câmera</p>
+                            <small class="text-muted">Verifique se a câmera está disponível e as permissões foram concedidas</small>
+                        `;
+                        placeholder.style.display = 'block';
+                        previewImg.style.display = 'none';
+                        
+                        // Restaura o placeholder original
+                        setTimeout(() => {
+                            placeholder.innerHTML = `
+                                <i class="fas fa-camera fa-3x text-muted mb-3"></i>
+                                <p class="text-muted">Selecione uma câmera para ver a pré-visualização</p>
+                            `;
+                        }, 3000);
+                    }
+                });
+            };
+            
+            // Inicia a primeira tentativa
+            tryGetUserMedia(videoConstraints);
+        }
+        
+        function stopCameraPreview() {
+            console.log('=== PARANDO PRÉ-VISUALIZAÇÃO ===');
+            console.log('🔍 Stack trace da chamada:', new Error().stack);
+            
+            // Para o stream WebRTC de forma mais robusta
+            if (localStream) {
+                console.log('🛑 Parando stream atual...');
+                try {
+                    localStream.getTracks().forEach(track => {
+                        track.stop();
+                        console.log(`✅ Track ${track.kind} parado`);
+                    });
+                } catch (error) {
+                    console.log('❌ Erro ao parar tracks:', error);
+                }
+                localStream = null;
+                console.log('✅ Stream liberado');
+            } else {
+                console.log('ℹ️ Nenhum stream ativo para parar');
+            }
+            
+            // Limpa qualquer canvas ou vídeo temporário
+            const canvases = document.querySelectorAll('canvas');
+            canvases.forEach(canvas => {
+                if (canvas.parentNode) {
+                    canvas.parentNode.removeChild(canvas);
+                }
+            });
+            
+            const tempVideos = document.querySelectorAll('video');
+            tempVideos.forEach(video => {
+                if (video.srcObject) {
+                    video.srcObject = null;
+                }
+                if (video.parentNode && video.id !== 'realTimeVideo') {
+                    video.parentNode.removeChild(video);
+                }
+            });
+            
+            // Limpa a imagem de pré-visualização
+            const previewImg = document.getElementById('cameraPreview');
+            const placeholder = document.getElementById('cameraPreviewPlaceholder');
+            
+            if (previewImg && placeholder) {
+                previewImg.src = '';
+                previewImg.style.display = 'none';
+                placeholder.style.display = 'block';
+                
+                // Restaura o placeholder original
+                placeholder.innerHTML = `
+                    <i class="fas fa-camera fa-3x text-muted mb-3"></i>
+                    <p class="text-muted">Selecione uma câmera para ver a pré-visualização</p>
+                `;
+            }
+            
+            console.log('Pré-visualização da câmera parada e recursos liberados');
+        }
+        
+        function testCameraConnection() {
+            return new Promise((resolve, reject) => {
+                console.log('Testando conexão da câmera via WebRTC...');
+                
+                // Testa se o navegador suporta getUserMedia
+                if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+                    reject(new Error('Navegador não suporta acesso à câmera'));
+                    return;
+                }
+                
+                // Testa acesso à câmera
+                navigator.mediaDevices.getUserMedia({
+                    video: { width: 320, height: 240 },
+                    audio: false
+                })
+                .then(stream => {
+                    console.log('Conexão da câmera testada com sucesso');
+                    // Para o stream de teste imediatamente
+                    stream.getTracks().forEach(track => track.stop());
+                    resolve();
+                })
+                .catch(error => {
+                    console.log('Erro ao testar conexão da câmera:', error);
+                    reject(new Error('Câmera não disponível: ' + error.message));
+                });
+            });
         }
         
         function startContinuousCapture() {
-            const cameraId = document.getElementById('cameraSelect').value;
-            if (!cameraId) {
-                alert('Por favor, selecione uma câmera primeiro');
+            console.log('=== INICIANDO CAPTURA CONTÍNUA ===');
+            
+            // Coleta dados do modal
+            let claimedIdentity = document.getElementById('claimedIdentity').value;
+            let trueIdentity = document.getElementById('trueIdentity').value;
+            
+            // Se não selecionou do dropdown, usa o campo manual
+            if (!claimedIdentity) {
+                claimedIdentity = document.getElementById('claimedIdentityManual').value;
+            }
+            if (!trueIdentity) {
+                trueIdentity = document.getElementById('trueIdentityManual').value;
+            }
+            
+            // Validação básica
+            if (!claimedIdentity.trim() && !trueIdentity.trim()) {
+                alert('Por favor, preencha pelo menos uma identidade (reivindicada ou real)');
                 return;
             }
             
-            // Inicia a pré-visualização se não estiver ativa
-            if (!cameraPreviewInterval) {
-                startCameraPreview();
+            if (continuousCaptureActive) {
+                console.log('🛑 Parando captura contínua...');
+                stopContinuousCapture();
+                return;
             }
             
-            // Mostra/esconde botões
+            console.log('✅ Iniciando captura contínua...');
+            
+            // Libera recursos da câmera antes de iniciar
+            console.log('🔄 Liberando recursos da câmera antes de iniciar...');
+            releaseCameraResources()
+            .then(() => {
+                console.log('✅ Recursos liberados, iniciando captura contínua...');
+                startContinuousCaptureProcess(claimedIdentity, trueIdentity);
+            })
+            .catch(error => {
+                console.error('❌ Erro ao liberar recursos:', error);
+                // Continua mesmo com erro
+                startContinuousCaptureProcess(claimedIdentity, trueIdentity);
+            });
+        }
+        
+        function releaseCameraResources() {
+            return new Promise((resolve, reject) => {
+                console.log('🔄 Liberando recursos da câmera...');
+                
+                // Para a pré-visualização WebRTC
+                stopCameraPreview();
+                
+                // Libera recursos no backend
+                fetch('/tests/release_camera', {
+                    method: 'POST',
+                    headers: {
+                        'Content-Type': 'application/json',
+                    },
+                    body: JSON.stringify({})
+                })
+                .then(response => {
+                    console.log('📥 Resposta da liberação:', response.status);
+                    if (!response.ok) {
+                        throw new Error(`HTTP ${response.status}: ${response.statusText}`);
+                    }
+                    return response.json();
+                })
+                .then(data => {
+                    if (data.success) {
+                        console.log('✅ Recursos da câmera liberados com sucesso');
+                        resolve();
+                    } else {
+                        console.error('❌ Erro ao liberar recursos:', data.message);
+                        reject(new Error(data.message));
+                    }
+                })
+                .catch(error => {
+                    console.error('❌ Erro ao liberar recursos:', error);
+                    reject(error);
+                });
+            });
+        }
+        
+        function testCameraBeforeCapture() {
+            return new Promise((resolve, reject) => {
+                console.log('🔍 Testando câmera antes da captura contínua...');
+                
+                const cameraId = document.getElementById('cameraSelect').value;
+                if (!cameraId) {
+                    reject(new Error('Nenhuma câmera selecionada'));
+                    return;
+                }
+                
+                // Aguarda 2 segundos para a câmera estabilizar
+                setTimeout(() => {
+                    console.log('📸 Testando captura de frame...');
+                    
+                    // Coleta dados básicos para o teste
+                    let claimedIdentity = document.getElementById('claimedIdentity').value;
+                    let trueIdentity = document.getElementById('trueIdentity').value;
+                    
+                    if (!claimedIdentity) {
+                        claimedIdentity = document.getElementById('claimedIdentityManual').value;
+                    }
+                    if (!trueIdentity) {
+                        trueIdentity = document.getElementById('trueIdentityManual').value;
+                    }
+                    
+                    if (!claimedIdentity.trim() && !trueIdentity.trim()) {
+                        claimedIdentity = 'Teste';
+                        trueIdentity = 'Teste';
+                    }
+                    
+                    const testData = {
+                        claimed_identity: claimedIdentity,
+                        true_identity: trueIdentity,
+                        is_genuine: true,
+                        threshold: 0.6,
+                        camera_id: cameraId,
+                        test_capture: true // Flag para indicar que é um teste
+                    };
+                    
+                    fetch(`/tests/capture/{{ session_id }}`, {
+                        method: 'POST',
+                        headers: {
+                            'Content-Type': 'application/json',
+                        },
+                        body: JSON.stringify(testData)
+                    })
+                    .then(response => {
+                        console.log('📥 Resposta do teste:', response.status);
+                        if (!response.ok) {
+                            throw new Error(`HTTP ${response.status}: ${response.statusText}`);
+                        }
+                        return response.json();
+                    })
+                    .then(data => {
+                        if (data.success) {
+                            console.log('✅ Teste de câmera bem-sucedido:', data.message);
+                            resolve();
+                        } else {
+                            console.error('❌ Erro no teste de câmera:', data.message);
+                            reject(new Error(data.message));
+                        }
+                    })
+                    .catch(error => {
+                        console.error('❌ Erro no teste de câmera:', error);
+                        reject(error);
+                    });
+                }, 2000);
+            });
+        }
+        
+        function startContinuousCaptureProcess(claimedIdentity, trueIdentity) {
+            continuousCaptureActive = true;
+            continuousCaptureCount = 0;
+            
+            // Atualiza botões
             document.getElementById('startContinuousBtn').style.display = 'none';
             document.getElementById('stopContinuousBtn').style.display = 'inline-block';
             
-            // Inicia captura contínua a cada 2 segundos
-            continuousCaptureInterval = setInterval(() => {
-                captureContinuousFrame();
-            }, 2000);
+            // NÃO fecha o modal - mantém aberto para permitir interrupção
+            console.log('📱 Modal mantido aberto para controle da captura contínua');
             
-            console.log('Captura contínua iniciada');
+            // Mostra status
+            showAlert('info', 'Iniciando captura contínua... Aguarde a conexão da câmera.');
+            
+            // Testa a câmera antes de iniciar a captura contínua
+            console.log('⏳ Testando conexão da câmera...');
+            testCameraBeforeCapture()
+            .then(() => {
+                if (continuousCaptureActive) {
+                    console.log('🚀 Câmera testada com sucesso, iniciando captura contínua');
+                    showAlert('success', 'Captura contínua iniciada! Use o botão "Encerrar Captura Contínua" para parar.');
+                    
+                    // Inicia captura contínua a cada 3 segundos
+                    continuousCaptureInterval = setInterval(() => {
+                        if (continuousCaptureActive) {
+                            console.log(`📸 Captura contínua #${continuousCaptureCount + 1}`);
+                            captureContinuousFrame();
+                        }
+                    }, 3000);
+                }
+            })
+            .catch(error => {
+                console.error('❌ Erro ao testar câmera:', error);
+                showAlert('danger', 'Erro ao conectar com a câmera. Parando captura contínua.');
+                stopContinuousCapture();
+            });
+            
+            console.log('🚀 Processo de captura contínua iniciado');
         }
         
         function stopContinuousCapture() {
+            console.log('=== PARANDO CAPTURA CONTÍNUA ===');
+            
+            continuousCaptureActive = false;
+            
             if (continuousCaptureInterval) {
                 clearInterval(continuousCaptureInterval);
                 continuousCaptureInterval = null;
+                console.log('✅ Intervalo de captura limpo');
             }
             
             // Mostra/esconde botões
             document.getElementById('startContinuousBtn').style.display = 'inline-block';
             document.getElementById('stopContinuousBtn').style.display = 'none';
             
-            console.log('Captura contínua encerrada');
+            console.log(`📊 Total de capturas realizadas: ${continuousCaptureCount}`);
+            showAlert('success', `Captura contínua finalizada! Total: ${continuousCaptureCount} frames capturados.`);
+            
+            // Remove o contador visual se existir
+            const counter = document.getElementById('continuousCounter');
+            if (counter) {
+                counter.remove();
+            }
+            
+            // Fecha o modal após parar a captura contínua
+            const modal = bootstrap.Modal.getInstance(document.getElementById('captureModal'));
+            if (modal) {
+                modal.hide();
+            }
+            
+            console.log('🛑 Captura contínua encerrada');
         }
         
         function captureContinuousFrame() {
+            console.log(`📸 Executando captura contínua #${continuousCaptureCount + 1}`);
+            
+            // Valida se a câmera ainda está selecionada
+            const selectedCameraId = document.getElementById('cameraSelect').value;
+            if (!selectedCameraId) {
+                console.error('❌ Nenhuma câmera selecionada!');
+                showAlert('warning', 'Nenhuma câmera selecionada. Parando captura contínua.');
+                stopContinuousCapture();
+                return;
+            }
+            
+            console.log(`🎥 Verificando câmera selecionada: ${selectedCameraId}`);
+            
             // Coleta dados do modal (usa os mesmos dados da primeira captura)
             let claimedIdentity = document.getElementById('claimedIdentity').value;
             let trueIdentity = document.getElementById('trueIdentity').value;
@@ -1397,7 +1889,9 @@
             const distance = document.getElementById('distance').value;
             const illumination = document.getElementById('illumination').value;
             const notes = document.getElementById('notes').value;
-            const cameraId = document.getElementById('cameraSelect').value;
+            const cameraId = selectedCameraId; // Usa a variável já declarada
+            const preprocessImage = document.getElementById('preprocessImage').checked;
+            const zoomFactor = parseFloat(document.getElementById('zoomFactor').value) || 1.0;
             
             // Se não há identidade reivindicada, usa a real como reivindicada
             if (!claimedIdentity.trim() && trueIdentity.trim()) {
@@ -1411,10 +1905,16 @@
                 threshold: threshold,
                 distance_cm: distance,
                 illumination: illumination,
-                notes: notes,
+                notes: notes + ` (Captura contínua #${continuousCaptureCount + 1})`,
+                preprocess_image: preprocessImage,
+                zoom_factor: zoomFactor,
+                camera_id: cameraId, // ✅ Adiciona ID da câmera selecionada
                 continuous_capture: true,
                 capture_timestamp: new Date().toISOString()
             };
+            
+            console.log('📤 Enviando dados de captura:', captureData);
+            console.log('🎥 Câmera selecionada para captura:', cameraId);
             
             fetch(`/tests/capture/{{ session_id }}`, {
                 method: 'POST',
@@ -1423,19 +1923,145 @@
                 },
                 body: JSON.stringify(captureData)
             })
-            .then(response => response.json())
+            .then(response => {
+                console.log('📥 Resposta recebida:', response.status);
+                if (!response.ok) {
+                    throw new Error(`HTTP ${response.status}: ${response.statusText}`);
+                }
+                return response.json();
+            })
             .then(data => {
                 if (data.success) {
-                    console.log('Captura contínua realizada:', data.message);
-                    // Atualiza a lista de tentativas
-                    location.reload();
+                    continuousCaptureCount++;
+                    console.log(`✅ Captura contínua #${continuousCaptureCount} realizada:`, data.message);
+                    
+                    // Atualiza contador na tela
+                    updateContinuousCounter();
+                    
+                    // Atualiza progresso da sessão
+                    updateSessionProgress();
                 } else {
-                    console.error('Erro na captura contínua:', data.message);
+                    console.error('❌ Erro na captura contínua:', data.message);
                 }
             })
             .catch(error => {
-                console.error('Erro na captura contínua:', error);
+                console.error('❌ Erro na captura contínua:', error);
+                
+                // Se houver muitos erros consecutivos, para a captura
+                if (continuousCaptureCount > 0 && continuousCaptureCount % 3 === 0) {
+                    console.log('🛑 Muitos erros detectados, parando captura contínua');
+                    showAlert('warning', 'Muitos erros detectados. Parando captura contínua.');
+                    stopContinuousCapture();
+                }
             });
+        }
+        
+        function updateSessionProgress() {
+            const now = Date.now();
+            
+            // Evita múltiplas atualizações simultâneas
+            if (progressUpdateInProgress) {
+                console.log('⏳ Atualização de progresso já em andamento, ignorando...');
+                return;
+            }
+            
+            // Evita atualizações muito frequentes (máximo a cada 500ms)
+            if (now - lastProgressUpdate < 500) {
+                console.log('⏳ Atualização muito recente, aguardando...');
+                return;
+            }
+            
+            console.log('📊 Atualizando progresso da sessão...');
+            progressUpdateInProgress = true;
+            lastProgressUpdate = now;
+            
+            // Busca dados atualizados da sessão
+            fetch(`/tests/sessions/{{ session_id }}/api`)
+            .then(response => {
+                if (!response.ok) {
+                    throw new Error(`HTTP ${response.status}: ${response.statusText}`);
+                }
+                return response.json();
+            })
+            .then(data => {
+                if (data.success && data.session) {
+                    const session = data.session;
+                    const currentCaptures = session.current_captures || 0;
+                    const targetCaptures = session.target_captures || 50;
+                    
+                    console.log(`📈 Progresso: ${currentCaptures}/${targetCaptures}`);
+                    
+                    // Atualiza elementos da interface
+                    const currentCapturesElement = document.getElementById('currentCaptures');
+                    const targetCapturesElement = document.getElementById('targetCaptures');
+                    const progressBar = document.getElementById('progressBar');
+                    
+                    if (currentCapturesElement) {
+                        currentCapturesElement.textContent = currentCaptures;
+                        console.log(`✅ CurrentCaptures atualizado para: ${currentCaptures}`);
+                    }
+                    
+                    if (targetCapturesElement) {
+                        targetCapturesElement.textContent = targetCaptures;
+                        console.log(`✅ TargetCaptures atualizado para: ${targetCaptures}`);
+                    }
+                    
+                    if (progressBar) {
+                        const progress = targetCaptures > 0 ? (currentCaptures / targetCaptures * 100) : 0;
+                        progressBar.style.width = progress + '%';
+                        progressBar.setAttribute('aria-valuenow', progress);
+                        progressBar.textContent = progress.toFixed(1) + '%';
+                        
+                        console.log(`📊 Progresso atualizado: ${progress.toFixed(1)}%`);
+                        
+                        // Verifica se a sessão deve ser finalizada
+                        if (progress >= 100) {
+                            console.log('🎯 Sessão atingiu 100% - verificando finalização...');
+                            checkAndFinalizeSession();
+                        }
+                    }
+                } else {
+                    console.error('❌ Erro ao buscar dados da sessão:', data.message);
+                }
+            })
+            .catch(error => {
+                console.error('❌ Erro ao atualizar progresso:', error);
+                // Em caso de erro, tenta novamente após 2 segundos
+                setTimeout(() => {
+                    console.log('🔄 Tentando atualizar progresso novamente...');
+                    updateSessionProgress();
+                }, 2000);
+            })
+            .finally(() => {
+                // Libera a flag de atualização
+                progressUpdateInProgress = false;
+            });
+        }
+        
+        function updateContinuousCounter() {
+            // Cria ou atualiza contador na tela
+            let counter = document.getElementById('continuousCounter');
+            if (!counter) {
+                counter = document.createElement('div');
+                counter.id = 'continuousCounter';
+                counter.className = 'alert alert-info position-fixed';
+                counter.style.cssText = 'top: 80px; right: 20px; z-index: 9999; min-width: 200px; cursor: pointer;';
+                document.body.appendChild(counter);
+            }
+            
+            counter.innerHTML = `
+                <div class="d-flex align-items-center">
+                    <i class="fas fa-camera me-2"></i>
+                    <div>
+                        <strong>Captura Contínua Ativa</strong><br>
+                        <small>${continuousCaptureCount} frames capturados</small><br>
+                        <small class="text-muted">Clique para parar</small>
+                    </div>
+                </div>
+            `;
+            
+            // Adiciona evento de clique para parar
+            counter.onclick = stopContinuousCapture;
         }
         
         function captureFrame() {
@@ -1457,6 +2083,8 @@
             const illumination = document.getElementById('illumination').value;
             const notes = document.getElementById('notes').value;
             const cameraId = document.getElementById('cameraSelect').value;
+            const preprocessImage = document.getElementById('preprocessImage').checked;
+            const zoomFactor = parseFloat(document.getElementById('zoomFactor').value) || 1.0;
             
             // Validação básica - permite entrada manual
             if (!claimedIdentity.trim() && !trueIdentity.trim()) {
@@ -1475,6 +2103,8 @@
             captureBtn.innerHTML = '<i class="fas fa-spinner fa-spin"></i> Processando...';
             captureBtn.disabled = true;
             
+            console.log('🎥 Câmera selecionada para captura única:', cameraId);
+            
             fetch(`/tests/capture/{{ session_id }}`, {
                 method: 'POST',
                 headers: {
@@ -1487,7 +2117,10 @@
                     threshold: threshold,
                     distance_cm: distance,
                     illumination: illumination,
-                    notes: notes
+                    notes: notes,
+                    preprocess_image: preprocessImage,
+                    zoom_factor: zoomFactor,
+                    camera_id: cameraId // ✅ Adiciona ID da câmera selecionada
                 })
             })
             .then(response => response.json())
@@ -1499,6 +2132,9 @@
                     
                     // Mostra sucesso
                     showAlert('success', 'Frame capturado e processado com sucesso!');
+                    
+                    // Atualiza progresso da sessão
+                    updateSessionProgress();
                     
                     // Recarrega a página após um pequeno delay
                     setTimeout(() => {
@@ -1518,162 +2154,7 @@
             });
         }
         
-        let continuousCaptureActive = false;
-        let continuousCaptureCount = 0;
         
-        function startContinuousCapture() {
-            // Coleta dados do modal
-            const claimedIdentity = document.getElementById('claimedIdentity').value;
-            const trueIdentity = document.getElementById('trueIdentity').value;
-            const isGenuine = document.getElementById('isGenuine').value === 'true';
-            const threshold = parseFloat(document.getElementById('threshold').value);
-            const distance = document.getElementById('distance').value;
-            const illumination = document.getElementById('illumination').value;
-            const notes = document.getElementById('notes').value;
-            
-            // Validação básica
-            if (!claimedIdentity.trim() && !trueIdentity.trim()) {
-                alert('Por favor, preencha pelo menos uma identidade (reivindicada ou real)');
-                return;
-            }
-            
-            if (continuousCaptureActive) {
-                stopContinuousCapture();
-                return;
-            }
-            
-            continuousCaptureActive = true;
-            continuousCaptureCount = 0;
-            
-            // Atualiza botão
-            const continuousBtn = document.querySelector('[onclick="startContinuousCapture()"]');
-            continuousBtn.innerHTML = '<i class="fas fa-stop"></i> Parar Captura';
-            continuousBtn.className = 'btn btn-danger';
-            
-            // Fecha o modal
-            const modal = bootstrap.Modal.getInstance(document.getElementById('captureModal'));
-            modal.hide();
-            
-            // Mostra status
-            showAlert('info', 'Captura contínua iniciada! Clique em qualquer lugar para parar.');
-            
-            // Inicia captura contínua com intervalo maior para evitar sobrecarga
-            continuousCaptureInterval = setInterval(() => {
-                if (continuousCaptureActive) {
-                    captureContinuousFrame(claimedIdentity, trueIdentity, isGenuine, threshold, distance, illumination, notes);
-                }
-            }, 3000); // Captura a cada 3 segundos para evitar sobrecarga
-        }
-        
-        function stopContinuousCapture() {
-            continuousCaptureActive = false;
-            
-            if (continuousCaptureInterval) {
-                clearInterval(continuousCaptureInterval);
-                continuousCaptureInterval = null;
-            }
-            
-            // Atualiza botão
-            const continuousBtn = document.querySelector('[onclick="startContinuousCapture()"]');
-            continuousBtn.innerHTML = '<i class="fas fa-play"></i> Captura Contínua';
-            continuousBtn.className = 'btn btn-success';
-            
-            showAlert('success', `Captura contínua finalizada! Total de ${continuousCaptureCount} frames capturados.`);
-            
-            // Recarrega a página para mostrar os novos dados
-            setTimeout(() => {
-                location.reload();
-            }, 2000);
-        }
-        
-        function captureContinuousFrame(claimedIdentity, trueIdentity, isGenuine, threshold, distance, illumination, notes) {
-            // Verifica se ainda está ativo antes de fazer a requisição
-            if (!continuousCaptureActive) {
-                return;
-            }
-            
-            const startTime = Date.now();
-            
-            // Adiciona timeout para evitar requisições que ficam pendentes
-            const controller = new AbortController();
-            const timeoutId = setTimeout(() => controller.abort(), 10000); // 10 segundos timeout
-            
-            fetch(`/tests/capture/{{ session_id }}`, {
-                method: 'POST',
-                headers: {
-                    'Content-Type': 'application/json',
-                },
-                body: JSON.stringify({
-                    claimed_identity: claimedIdentity,
-                    true_identity: trueIdentity,
-                    is_genuine: isGenuine,
-                    threshold: threshold,
-                    distance_cm: distance,
-                    illumination: illumination,
-                    notes: notes + ` (Captura contínua #${continuousCaptureCount + 1})`,
-                    continuous_capture: true,
-                    capture_timestamp: new Date().toISOString()
-                }),
-                signal: controller.signal
-            })
-            .then(response => {
-                clearTimeout(timeoutId);
-                if (!response.ok) {
-                    throw new Error(`HTTP ${response.status}: ${response.statusText}`);
-                }
-                return response.json();
-            })
-            .then(data => {
-                const endTime = Date.now();
-                const captureTime = endTime - startTime;
-                
-                if (data.success) {
-                    continuousCaptureCount++;
-                    console.log(`Captura ${continuousCaptureCount} realizada em ${captureTime}ms`);
-                    
-                    // Atualiza contador na tela
-                    updateContinuousCounter();
-                } else {
-                    console.error('Erro na captura contínua:', data.message);
-                    // Se houver muitos erros, para a captura
-                    if (continuousCaptureCount > 0 && continuousCaptureCount % 5 === 0) {
-                        showAlert('warning', 'Muitos erros detectados. Parando captura contínua.');
-                        stopContinuousCapture();
-                    }
-                }
-            })
-            .catch(error => {
-                clearTimeout(timeoutId);
-                console.error('Erro na captura contínua:', error);
-                
-                // Se for erro de conexão, para a captura
-                if (error.name === 'AbortError' || error.message.includes('ERR_CONNECTION')) {
-                    showAlert('danger', 'Erro de conexão detectado. Parando captura contínua.');
-                    stopContinuousCapture();
-                }
-            });
-        }
-        
-        function updateContinuousCounter() {
-            // Cria ou atualiza contador na tela
-            let counter = document.getElementById('continuousCounter');
-            if (!counter) {
-                counter = document.createElement('div');
-                counter.id = 'continuousCounter';
-                counter.className = 'alert alert-info position-fixed';
-                counter.style.cssText = 'top: 80px; right: 20px; z-index: 9999; min-width: 200px;';
-                document.body.appendChild(counter);
-            }
-            
-            counter.innerHTML = `
-                <i class="fas fa-camera"></i> Captura Contínua Ativa<br>
-                <strong>${continuousCaptureCount}</strong> frames capturados<br>
-                <small>Clique para parar</small>
-            `;
-            
-            // Adiciona evento de clique para parar
-            counter.onclick = stopContinuousCapture;
-        }
         
         function showAlert(type, message) {
             const alertDiv = document.createElement('div');
